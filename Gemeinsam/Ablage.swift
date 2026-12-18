@@ -3,7 +3,7 @@ import FamilyControls
 
 /// Gemeinsamer Speicher von App und Monitor-Erweiterung (App Group).
 enum Ablage {
-    static let gruppe = "group.de.agroaktiv.kinderzeit"
+    static let gruppe = "group.group.de.agroaktiv.kinderzeit"
     static let d = UserDefaults(suiteName: gruppe) ?? .standard
 
     /// Meldeadresse, kommt per MDM ("Managed App Configuration"), z. B. https://mdm.agroaktiv.de/ort/<token>

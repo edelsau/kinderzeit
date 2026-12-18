@@ -38,7 +38,7 @@ targets:
       path: App/Kinderzeit.entitlements
       properties:
         com.apple.developer.family-controls: true
-        com.apple.security.application-groups: [group.de.agroaktiv.kinderzeit]
+        com.apple.security.application-groups: [group.group.de.agroaktiv.kinderzeit]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.agroaktiv.kinderzeit
@@ -65,7 +65,7 @@ targets:
       path: Monitor/KinderzeitMonitor.entitlements
       properties:
         com.apple.developer.family-controls: true
-        com.apple.security.application-groups: [group.de.agroaktiv.kinderzeit]
+        com.apple.security.application-groups: [group.group.de.agroaktiv.kinderzeit]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.agroaktiv.kinderzeit.monitor
