@@ -1,0 +1,59 @@
+# Kinderzeit auf einem Codemagic-Mac bauen und an den eigenen MDM-Server schicken.
+# Umgebungsvariablen-Gruppe "kinderzeit" in Codemagic (Teams/App → Environment variables):
+#   TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (Inhalt der .p8-Datei, geheim),
+#   GERAETE ("Name;UDID" je Zeile, geheim), KZ_UPLOAD_KEY (geheim)
+workflows:
+  kinderzeit:
+    name: Kinderzeit bauen
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment:
+      groups:
+        - kinderzeit
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Werkzeuge
+        script: |
+          brew install xcodegen
+          pip3 install --break-system-packages pyjwt cryptography || pip3 install pyjwt cryptography
+      - name: API-Schlüssel ablegen
+        script: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
+      - name: Kinder-iPhones registrieren
+        script: python3 scripts/geraete_registrieren.py
+      - name: Projekt erzeugen
+        script: |
+          export BUILD_NUMMER=${BUILD_NUMBER:-1}
+          xcodegen generate
+          sed -i '' "s/TEAM_ID_PLATZHALTER/${TEAM_ID}/" ExportOptions.plist
+      - name: Archiv bauen
+        script: |
+          xcodebuild -project Kinderzeit.xcodeproj -scheme Kinderzeit -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$CM_BUILD_DIR/Kinderzeit.xcarchive" archive \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" | tail -200
+          test -d "$CM_BUILD_DIR/Kinderzeit.xcarchive"
+      - name: IPA exportieren
+        script: |
+          xcodebuild -exportArchive -archivePath "$CM_BUILD_DIR/Kinderzeit.xcarchive" \
+            -exportOptionsPlist ExportOptions.plist -exportPath "$CM_BUILD_DIR/aus" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          ls -la "$CM_BUILD_DIR/aus"
+      - name: An den MDM-Server schicken
+        script: |
+          curl -sS --fail -X POST --data-binary @"$CM_BUILD_DIR/aus/Kinderzeit.ipa" \
+            -H "Content-Type: application/octet-stream" -H "X-Version: 1.0.${BUILD_NUMBER:-1}" \
+            "https://mdm.agroaktiv.de/kz/upload/${KZ_UPLOAD_KEY}"
+    artifacts:
+      - $CM_BUILD_DIR/aus/*.ipa
+      - /tmp/xcodebuild_logs/*.log
