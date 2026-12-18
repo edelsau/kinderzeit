@@ -88,6 +88,8 @@ enum Ablage {
 
 /// Kleine Verbindung zum eigenen Server (ipad-steuerung, CT 112).
 enum Server {
+    /// wird gesendet, wenn sich Limits/Freigaben geändert haben (für die Anzeige in der App)
+    static let geaendert = Notification.Name("KinderzeitGeaendert")
     /// Schickt ein JSON-Objekt an die Meldeadresse. Antwort ist eine JSON-Liste; darin ggf. {"_type":"kz_konfig",...}.
     @discardableResult
     static func senden(_ daten: [String: Any]) async -> Bool {
@@ -125,7 +127,12 @@ enum Server {
                 neuPlanen = true
             }
         }
-        defer { if neuPlanen { Sperre.planen() } }
+        defer {
+            if neuPlanen {
+                Sperre.planen()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Server.geaendert, object: nil) }
+            }
+        }
         if let l = e["limits"] as? [String: Any] {
             var neu: [Int: Int] = [:]
             for (k, v) in l { if let t = Int(k), let m = (v as? NSNumber)?.intValue { neu[t] = m } }

@@ -12,7 +12,8 @@ struct Hauptansicht: View {
     private let takt = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        NavigationStack {
+        let _ = stand   // neu zeichnen, wenn sich etwas geändert hat (Takt oder Server-Antwort)
+        return NavigationStack {
             List {
                 Section {
                     zeile("Standort", ortung.status == .authorizedAlways ? "aktiv" : "bitte erlauben",
@@ -50,6 +51,7 @@ struct Hauptansicht: View {
                 Button("Abbrechen", role: .cancel) {}
             }
             .onReceive(takt) { stand = $0 }
+            .onReceive(NotificationCenter.default.publisher(for: Server.geaendert)) { _ in stand = Date() }
             .task {
                 Ortung.shared.starten()
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
