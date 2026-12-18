@@ -10,6 +10,9 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var status: CLAuthorizationStatus = .notDetermined
     @Published var genau = true
     private var zuletzt: CLLocation?
+    private var takt: Timer?
+    private var letzteGesendet = Date.distantPast
+    static let taktSekunden: TimeInterval = 300   // alle 5 Minuten: Freigaben/Limits holen + Position melden
 
     override init() {
         super.init()
@@ -28,10 +31,40 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
         default: break
         }
         guard [.authorizedAlways, .authorizedWhenInUse].contains(lm.authorizationStatus) else { return }
-        if lm.authorizationStatus == .authorizedAlways { lm.allowsBackgroundLocationUpdates = true }
+        if lm.authorizationStatus == .authorizedAlways {
+            lm.allowsBackgroundLocationUpdates = true
+            // Dauerbetrieb: grobe, stromsparende Ortung hält die App im Hintergrund wach (für den 5-Minuten-Takt)
+            lm.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            lm.distanceFilter = 50
+            lm.startUpdatingLocation()
+            taktStarten()
+        }
         lm.startMonitoringSignificantLocationChanges()
         lm.startMonitoringVisits()
         lm.requestLocation()
+    }
+
+    private func taktStarten() {
+        guard takt == nil else { return }
+        let t = Timer(timeInterval: Ortung.taktSekunden, repeats: true) { [weak self] _ in self?.taktSchlag() }
+        t.tolerance = 30
+        RunLoop.main.add(t, forMode: .common)
+        takt = t
+    }
+
+    private func taktSchlag() {
+        let app = UIApplication.shared
+        var aufgabe: UIBackgroundTaskIdentifier = .invalid
+        aufgabe = app.beginBackgroundTask { app.endBackgroundTask(aufgabe) }
+        // Position nur melden, wenn seit 5 Min. nichts gesendet wurde (Bewegung wird ohnehin gemeldet)
+        if let l = lm.location, Date().timeIntervalSince(letzteGesendet) > Ortung.taktSekunden - 30 {
+            schicken(lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy,
+                     tst: Date(), vel: nil)
+        }
+        Task {
+            await Server.konfigHolen()
+            app.endBackgroundTask(aufgabe)
+        }
     }
 
     /// Einmal kurz orten (z. B. beim Hintergrund-Abruf).
@@ -81,6 +114,7 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func schicken(lat: Double, lon: Double, acc: Double, tst: Date, vel: Double?) {
+        letzteGesendet = Date()
         var d: [String: Any] = ["_type": "location", "lat": lat, "lon": lon, "acc": Int(acc.rounded()),
                                 "tst": Int(tst.timeIntervalSince1970), "tid": "KZ"]
         if let v = vel { d["vel"] = Int(v.rounded()) }
