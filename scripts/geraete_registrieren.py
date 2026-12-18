@@ -18,15 +18,15 @@ def api(methode, pfad, daten=None):
         return json.load(a)
 
 vorhanden = {d["attributes"]["udid"].upper() for d in api("GET", "devices?limit=200")["data"]}
-for zeile in os.environ.get("GERAETE", "").splitlines():
+for nr, zeile in enumerate(os.environ.get("GERAETE", "").splitlines(), 1):
     if ";" not in zeile:
         continue
     name, udid = [x.strip() for x in zeile.split(";", 1)]
     if udid.upper() in vorhanden:
-        print("schon da:", name)
+        print("Gerät %d: schon registriert" % nr)
         continue
     try:
         api("POST", "devices", {"data": {"type": "devices", "attributes": {"name": name, "udid": udid, "platform": "IOS"}}})
-        print("registriert:", name)
+        print("Gerät %d: registriert" % nr)
     except urllib.error.HTTPError as e:
-        print("Fehler bei", name, e.code, e.read()[:300], file=sys.stderr)
+        print("Gerät %d: Fehler" % nr, e.code, e.read()[:300], file=sys.stderr)
