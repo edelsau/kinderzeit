@@ -18,6 +18,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // MDM-Einstellungen können sich später ändern: beim Zurückkehren in den Vordergrund neu lesen
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             App.mdmKonfigLesen()
+            // jedes Öffnen der App holt sofort Freigaben/Limits vom Server
+            Task { await Server.konfigHolen(); await App.statusSenden() }
         }
         BGTaskScheduler.shared.register(forTaskWithIdentifier: App.abrufID, using: nil) { t in
             App.abrufPlanen()
