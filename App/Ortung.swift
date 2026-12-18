@@ -1,0 +1,97 @@
+import Foundation
+import CoreLocation
+import UIKit
+
+/// Stille Ortung ohne Karte: wesentliche Ortswechsel, Besuche und ein mitwandernder Zaun von 150 m.
+/// Diese Dienste starten die App auch dann wieder, wenn iOS sie beendet hat.
+final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
+    static let shared = Ortung()
+    private let lm = CLLocationManager()
+    @Published var status: CLAuthorizationStatus = .notDetermined
+    @Published var genau = true
+    private var zuletzt: CLLocation?
+
+    override init() {
+        super.init()
+        status = lm.authorizationStatus
+        lm.delegate = self
+        lm.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        lm.pausesLocationUpdatesAutomatically = false
+        lm.showsBackgroundLocationIndicator = false
+        UIDevice.current.isBatteryMonitoringEnabled = true
+    }
+
+    func starten() {
+        switch lm.authorizationStatus {
+        case .notDetermined: lm.requestWhenInUseAuthorization()
+        case .authorizedWhenInUse: lm.requestAlwaysAuthorization()
+        default: break
+        }
+        guard [.authorizedAlways, .authorizedWhenInUse].contains(lm.authorizationStatus) else { return }
+        if lm.authorizationStatus == .authorizedAlways { lm.allowsBackgroundLocationUpdates = true }
+        lm.startMonitoringSignificantLocationChanges()
+        lm.startMonitoringVisits()
+        lm.requestLocation()
+    }
+
+    /// Einmal kurz orten (z. B. beim Hintergrund-Abruf).
+    func jetzt() { lm.requestLocation() }
+
+    var statusText: String {
+        switch status {
+        case .authorizedAlways: return genau ? "immer" : "immer (ungenau)"
+        case .authorizedWhenInUse: return "nur beim Benutzen"
+        case .denied: return "abgelehnt"
+        case .restricted: return "gesperrt"
+        default: return "noch nicht gefragt"
+        }
+    }
+
+    func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
+        status = m.authorizationStatus
+        genau = m.accuracyAuthorization == .fullAccuracy
+        if status == .authorizedWhenInUse { m.requestAlwaysAuthorization() }
+        if [.authorizedAlways, .authorizedWhenInUse].contains(status) { starten() }
+        App.statusMelden()
+    }
+
+    func locationManager(_ m: CLLocationManager, didUpdateLocations orte: [CLLocation]) {
+        guard let l = orte.last, l.horizontalAccuracy >= 0 else { return }
+        zaun(um: l, m)
+        if let z = zuletzt, l.timestamp.timeIntervalSince(z.timestamp) < 60, l.distance(from: z) < 50 { return }
+        zuletzt = l
+        schicken(lat: l.coordinate.latitude, lon: l.coordinate.longitude, acc: l.horizontalAccuracy,
+                 tst: l.timestamp, vel: l.speed >= 0 ? l.speed * 3.6 : nil)
+    }
+
+    func locationManager(_ m: CLLocationManager, didVisit v: CLVisit) {
+        let t = v.departureDate == .distantFuture ? v.arrivalDate : v.departureDate
+        schicken(lat: v.coordinate.latitude, lon: v.coordinate.longitude, acc: v.horizontalAccuracy, tst: t, vel: nil)
+    }
+
+    func locationManager(_ m: CLLocationManager, didExitRegion r: CLRegion) { m.requestLocation() }
+    func locationManager(_ m: CLLocationManager, didFailWithError e: Error) {}
+
+    private func zaun(um l: CLLocation, _ m: CLLocationManager) {
+        for r in m.monitoredRegions where r.identifier == "zaun" { m.stopMonitoring(for: r) }
+        let r = CLCircularRegion(center: l.coordinate, radius: 150, identifier: "zaun")
+        r.notifyOnEntry = false
+        r.notifyOnExit = true
+        m.startMonitoring(for: r)
+    }
+
+    private func schicken(lat: Double, lon: Double, acc: Double, tst: Date, vel: Double?) {
+        var d: [String: Any] = ["_type": "location", "lat": lat, "lon": lon, "acc": Int(acc.rounded()),
+                                "tst": Int(tst.timeIntervalSince1970), "tid": "KZ"]
+        if let v = vel { d["vel"] = Int(v.rounded()) }
+        let b = UIDevice.current.batteryLevel
+        if b >= 0 { d["batt"] = Int((b * 100).rounded()) }
+        let app = UIApplication.shared
+        var aufgabe: UIBackgroundTaskIdentifier = .invalid
+        aufgabe = app.beginBackgroundTask { app.endBackgroundTask(aufgabe) }
+        Task {
+            if await Server.senden(d) { Ablage.letzteMeldung = Date() }
+            app.endBackgroundTask(aufgabe)
+        }
+    }
+}

@@ -1,0 +1,67 @@
+import Foundation
+import FamilyControls
+import ManagedSettings
+import DeviceActivity
+
+/// Tageslimit: Pro Wochentag eine Überwachung von 0:00 bis 23:59.
+/// Ist das Limit erreicht, ruft iOS die Monitor-Erweiterung auf, und die sperrt die ausgewählten Apps bis Mitternacht.
+enum Sperre {
+    static let store = ManagedSettingsStore(named: ManagedSettingsStore.Name("tageslimit"))
+    static let limitEvent = DeviceActivityEvent.Name("limit")
+    static let warnEvent = DeviceActivityEvent.Name("warnung")
+
+    static var auswahlLeer: Bool {
+        let a = Ablage.auswahl
+        return a.applicationTokens.isEmpty && a.categoryTokens.isEmpty && a.webDomainTokens.isEmpty
+    }
+
+    static func an() {
+        let a = Ablage.auswahl, e = Ablage.erlaubt
+        let apps = a.applicationTokens.subtracting(e.applicationTokens)
+        store.shield.applications = apps.isEmpty ? nil : apps
+        store.shield.applicationCategories = a.categoryTokens.isEmpty ? nil : .specific(a.categoryTokens, except: e.applicationTokens)
+        store.shield.webDomainCategories = a.categoryTokens.isEmpty ? nil : .specific(a.categoryTokens, except: e.webDomainTokens)
+        let web = a.webDomainTokens.subtracting(e.webDomainTokens)
+        store.shield.webDomains = web.isEmpty ? nil : web
+        if Ablage.gesperrtSeit == nil { Ablage.gesperrtSeit = Date() }
+    }
+
+    static func aus() {
+        store.clearAllSettings()
+        Ablage.gesperrtSeit = nil
+    }
+
+    /// Plant alle Wochentage neu. Wird aufgerufen, wenn sich Limits oder Auswahl ändern.
+    static func planen() {
+        let center = DeviceActivityCenter()
+        center.stopMonitoring()
+        aus()
+        guard !auswahlLeer, AuthorizationCenter.shared.authorizationStatus == .approved else { return }
+        let a = Ablage.auswahl
+        for (iso, minuten) in Ablage.limits where minuten > 0 && minuten < 24 * 60 {
+            let tag = Ablage.kalenderTag(iso: iso)
+            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [limitEvent: event(a, minuten)]
+            if minuten > 20 { events[warnEvent] = event(a, minuten - 10) }
+            let plan = DeviceActivitySchedule(
+                intervalStart: DateComponents(hour: 0, minute: 0, weekday: tag),
+                intervalEnd: DateComponents(hour: 23, minute: 59, weekday: tag),
+                repeats: true)
+            do {
+                try center.startMonitoring(DeviceActivityName("tag\(iso)"), during: plan, events: events)
+            } catch {
+                Task { await Server.senden(["_type": "kz_fehler", "text": "Planung Tag \(iso): \(error.localizedDescription)"]) }
+            }
+        }
+    }
+
+    private static func event(_ a: FamilyActivitySelection, _ minuten: Int) -> DeviceActivityEvent {
+        let schwelle = DateComponents(hour: minuten / 60, minute: minuten % 60)
+        if #available(iOS 17.4, *) {
+            // zählt auch die heutige Nutzung vor dem Einrichten mit
+            return DeviceActivityEvent(applications: a.applicationTokens, categories: a.categoryTokens,
+                                       webDomains: a.webDomainTokens, threshold: schwelle, includesPastActivity: true)
+        }
+        return DeviceActivityEvent(applications: a.applicationTokens, categories: a.categoryTokens,
+                                   webDomains: a.webDomainTokens, threshold: schwelle)
+    }
+}

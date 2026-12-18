@@ -1,0 +1,108 @@
+import Foundation
+import FamilyControls
+
+/// Gemeinsamer Speicher von App und Monitor-Erweiterung (App Group).
+enum Ablage {
+    static let gruppe = "group.de.agroaktiv.kinderzeit"
+    static let d = UserDefaults(suiteName: gruppe) ?? .standard
+
+    /// Meldeadresse, kommt per MDM ("Managed App Configuration"), z. B. https://mdm.agroaktiv.de/ort/<token>
+    static var ortURL: URL? {
+        get { d.string(forKey: "ortURL").flatMap(URL.init(string:)) }
+        set { d.set(newValue?.absoluteString, forKey: "ortURL") }
+    }
+    static var name: String {
+        get { d.string(forKey: "name") ?? "" }
+        set { d.set(newValue, forKey: "name") }
+    }
+    static var elternPIN: String {
+        get { d.string(forKey: "elternPIN") ?? "" }
+        set { d.set(newValue, forKey: "elternPIN") }
+    }
+
+    /// Tageslimits in Minuten. Schlüssel: ISO-Wochentag 1 = Montag … 7 = Sonntag. 0 oder fehlend = kein Limit.
+    static var limits: [Int: Int] {
+        get {
+            let roh = d.dictionary(forKey: "limits") as? [String: Int] ?? [:]
+            var out: [Int: Int] = [:]
+            for (k, v) in roh { if let t = Int(k), (1...7).contains(t) { out[t] = max(0, v) } }
+            return out
+        }
+        set { d.set(Dictionary(uniqueKeysWithValues: newValue.map { (String($0.key), $0.value) }), forKey: "limits") }
+    }
+
+    /// Was zum Tageslimit zählt (von den Eltern am Gerät ausgewählt).
+    static var auswahl: FamilyActivitySelection {
+        get { lesen("auswahl") }
+        set { schreiben(newValue, "auswahl") }
+    }
+    /// Was nie gesperrt wird (z. B. WhatsApp, Karten).
+    static var erlaubt: FamilyActivitySelection {
+        get { lesen("erlaubt") }
+        set { schreiben(newValue, "erlaubt") }
+    }
+    static var gesperrtSeit: Date? {
+        get { d.object(forKey: "gesperrtSeit") as? Date }
+        set { d.set(newValue, forKey: "gesperrtSeit") }
+    }
+    static var letzteMeldung: Date? {
+        get { d.object(forKey: "letzteMeldung") as? Date }
+        set { d.set(newValue, forKey: "letzteMeldung") }
+    }
+
+    private static func lesen(_ k: String) -> FamilyActivitySelection {
+        guard let data = d.data(forKey: k), let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) else {
+            return FamilyActivitySelection()
+        }
+        return s
+    }
+    private static func schreiben(_ s: FamilyActivitySelection, _ k: String) {
+        d.set(try? JSONEncoder().encode(s), forKey: k)
+    }
+
+    /// Calendar-Wochentag (1 = Sonntag … 7 = Samstag) aus ISO-Wochentag (1 = Montag … 7 = Sonntag)
+    static func kalenderTag(iso: Int) -> Int { iso % 7 + 1 }
+    static func isoTag(kalender: Int) -> Int { kalender == 1 ? 7 : kalender - 1 }
+    static var limitHeute: Int { limits[isoTag(kalender: Calendar.current.component(.weekday, from: Date()))] ?? 0 }
+}
+
+/// Kleine Verbindung zum eigenen Server (ipad-steuerung, CT 112).
+enum Server {
+    /// Schickt ein JSON-Objekt an die Meldeadresse. Antwort ist eine JSON-Liste; darin ggf. {"_type":"kz_konfig",...}.
+    @discardableResult
+    static func senden(_ daten: [String: Any]) async -> Bool {
+        guard let url = Ablage.ortURL else { return false }
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var x = daten
+        x["app"] = "kz"
+        r.httpBody = try? JSONSerialization.data(withJSONObject: x)
+        guard let (data, antw) = try? await URLSession.shared.data(for: r),
+              (antw as? HTTPURLResponse)?.statusCode == 200 else { return false }
+        if let liste = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            for e in liste where e["_type"] as? String == "kz_konfig" { konfigUebernehmen(e) }
+        }
+        return true
+    }
+
+    /// Holt die Einstellungen (Tageslimits) vom Server.
+    static func konfigHolen() async {
+        guard let url = Ablage.ortURL?.appendingPathComponent("app") else { return }
+        guard let (data, antw) = try? await URLSession.shared.data(from: url),
+              (antw as? HTTPURLResponse)?.statusCode == 200,
+              let e = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        konfigUebernehmen(e)
+    }
+
+    static func konfigUebernehmen(_ e: [String: Any]) {
+        if let l = e["limits"] as? [String: Any] {
+            var neu: [Int: Int] = [:]
+            for (k, v) in l { if let t = Int(k), let m = (v as? NSNumber)?.intValue { neu[t] = m } }
+            if neu != Ablage.limits {
+                Ablage.limits = neu
+                Sperre.planen()
+            }
+        }
+    }
+}

@@ -1,0 +1,77 @@
+import SwiftUI
+import BackgroundTasks
+import FamilyControls
+import UserNotifications
+
+@main
+struct KinderzeitApp: SwiftUI.App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) var delegate
+    var body: some Scene {
+        WindowGroup { Hauptansicht() }
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        App.mdmKonfigLesen()
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+            App.mdmKonfigLesen()
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: App.abrufID, using: nil) { t in
+            App.abrufPlanen()
+            Ortung.shared.jetzt()
+            Task {
+                await Server.konfigHolen()
+                await App.statusSenden()
+                t.setTaskCompleted(success: true)
+            }
+        }
+        Ortung.shared.starten()   // auch beim Neustart durch iOS im Hintergrund
+        App.abrufPlanen()
+        Task { await Server.konfigHolen() }
+        return true
+    }
+}
+
+enum App {
+    static let abrufID = "de.agroaktiv.kinderzeit.melden"
+
+    /// Einstellungen, die das MDM beim Installieren mitschickt (Managed App Configuration).
+    static func mdmKonfigLesen() {
+        guard let k = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed") else { return }
+        if let u = k["ort_url"] as? String, let url = URL(string: u), url != Ablage.ortURL { Ablage.ortURL = url }
+        if let n = k["name"] as? String { Ablage.name = n }
+        if let p = k["eltern_pin"] as? String { Ablage.elternPIN = p }
+    }
+
+    static func abrufPlanen() {
+        let r = BGAppRefreshTaskRequest(identifier: abrufID)
+        r.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        try? BGTaskScheduler.shared.submit(r)
+    }
+
+    static func statusMelden() { Task { await statusSenden() } }
+
+    static func statusSenden() async {
+        let fc: String
+        switch AuthorizationCenter.shared.authorizationStatus {
+        case .approved: fc = "erlaubt"
+        case .denied: fc = "abgelehnt"
+        default: fc = "offen"
+        }
+        let a = Ablage.auswahl, e = Ablage.erlaubt
+        let n = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        await Server.senden([
+            "_type": "kz_status",
+            "version": (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") + " (" +
+                       (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")",
+            "ortung": Ortung.shared.statusText,
+            "bildschirmzeit": fc,
+            "auswahl": a.applicationTokens.count + a.categoryTokens.count + a.webDomainTokens.count,
+            "erlaubt": e.applicationTokens.count + e.webDomainTokens.count,
+            "hinweise": n == .authorized ? "an" : "aus",
+            "gesperrt": Ablage.gesperrtSeit != nil,
+        ])
+    }
+}
