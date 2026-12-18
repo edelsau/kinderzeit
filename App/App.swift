@@ -71,7 +71,7 @@ enum App {
             "ortung": Ortung.shared.statusText,
             "bildschirmzeit": fc,
             "auswahl": a.applicationTokens.count + a.categoryTokens.count + a.webDomainTokens.count,
-            "erlaubt": e.applicationTokens.count + e.webDomainTokens.count,
+            "erlaubt": e.applicationTokens.count + e.categoryTokens.count + e.webDomainTokens.count,
             "hinweise": n == .authorized ? "an" : "aus",
             "gesperrt": Ablage.gesperrtSeit != nil,
         ])

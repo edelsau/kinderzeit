@@ -17,10 +17,11 @@ enum Sperre {
 
     static func an() {
         let a = Ablage.auswahl, e = Ablage.erlaubt
+        let kategorien = a.categoryTokens.subtracting(e.categoryTokens)
         let apps = a.applicationTokens.subtracting(e.applicationTokens)
         store.shield.applications = apps.isEmpty ? nil : apps
-        store.shield.applicationCategories = a.categoryTokens.isEmpty ? nil : .specific(a.categoryTokens, except: e.applicationTokens)
-        store.shield.webDomainCategories = a.categoryTokens.isEmpty ? nil : .specific(a.categoryTokens, except: e.webDomainTokens)
+        store.shield.applicationCategories = kategorien.isEmpty ? nil : .specific(kategorien, except: e.applicationTokens)
+        store.shield.webDomainCategories = kategorien.isEmpty ? nil : .specific(kategorien, except: e.webDomainTokens)
         let web = a.webDomainTokens.subtracting(e.webDomainTokens)
         store.shield.webDomains = web.isEmpty ? nil : web
         if Ablage.gesperrtSeit == nil { Ablage.gesperrtSeit = Date() }

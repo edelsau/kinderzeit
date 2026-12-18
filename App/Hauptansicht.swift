@@ -99,14 +99,16 @@ struct ElternBereich: View {
             }
             Section {
                 Button("Auswählen … (\(anzahl(auswahl)) gewählt)") { zeigAuswahl = true }.disabled(fc != .approved)
+                    .familyActivityPicker(isPresented: $zeigAuswahl, selection: $auswahl)
             } header: { Text("2. Was zählt zum Tageslimit?") } footer: {
                 Text("Tipp: alle Kategorien antippen.")
             }
             Section {
-                Button("Auswählen … (\(erlaubt.applicationTokens.count + erlaubt.webDomainTokens.count) gewählt)") { zeigErlaubt = true }
+                Button("Auswählen … (\(anzahl(erlaubt)) gewählt)") { zeigErlaubt = true }
                     .disabled(fc != .approved)
+                    .familyActivityPicker(isPresented: $zeigErlaubt, selection: $erlaubt)
             } header: { Text("3. Was bleibt immer erlaubt?") } footer: {
-                Text("Zum Beispiel WhatsApp, Karten, Schul-Apps. Telefon und Nachrichten sind nie gesperrt.")
+                Text("Zum Beispiel WhatsApp (unter „Soziale Netze“ → „Alle“ antippen), Karten, Schul-Apps. Telefon ist nie gesperrt.")
             }
             Section("Tageslimits (aus AgroAktiv)") {
                 ForEach(1...7, id: \.self) { t in
@@ -121,8 +123,6 @@ struct ElternBereich: View {
             if let f = fehler { Section { Text(f).foregroundStyle(.red) } }
         }
         .navigationTitle("Eltern-Bereich")
-        .familyActivityPicker(isPresented: $zeigAuswahl, selection: $auswahl)
-        .familyActivityPicker(isPresented: $zeigErlaubt, selection: $erlaubt)
         .onChange(of: auswahl) { _, neu in Ablage.auswahl = neu; Sperre.planen(); App.statusMelden() }
         .onChange(of: erlaubt) { _, neu in Ablage.erlaubt = neu; Sperre.planen(); App.statusMelden() }
     }
