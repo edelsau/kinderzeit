@@ -15,7 +15,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         App.mdmKonfigLesen()
-        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
+        // MDM-Einstellungen können sich später ändern: beim Zurückkehren in den Vordergrund neu lesen
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             App.mdmKonfigLesen()
         }
         BGTaskScheduler.shared.register(forTaskWithIdentifier: App.abrufID, using: nil) { t in
@@ -41,8 +42,9 @@ enum App {
     static func mdmKonfigLesen() {
         guard let k = UserDefaults.standard.dictionary(forKey: "com.apple.configuration.managed") else { return }
         if let u = k["ort_url"] as? String, let url = URL(string: u), url != Ablage.ortURL { Ablage.ortURL = url }
-        if let n = k["name"] as? String { Ablage.name = n }
-        if let p = k["eltern_pin"] as? String { Ablage.elternPIN = p }
+        // nur bei Änderung schreiben – jedes Schreiben löst UserDefaults.didChangeNotification aus (sonst Endlosschleife)
+        if let n = k["name"] as? String, n != Ablage.name { Ablage.name = n }
+        if let p = k["eltern_pin"] as? String, p != Ablage.elternPIN { Ablage.elternPIN = p }
     }
 
     static func abrufPlanen() {
