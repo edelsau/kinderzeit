@@ -43,7 +43,12 @@ enum Sperre {
         // Jeden Tag überwachen: Nutzungsstufen alle 15 Min. (bis 8 Std.) für die Tageskurve in AgroAktiv,
         // dazu Warnung und Limit, falls für den Tag eines gesetzt ist.
         for iso in 1...7 {
-            let minuten = Ablage.limits[iso] ?? 0
+            var minuten = Ablage.limits[iso] ?? 0
+            // Zusatzzeit der Eltern gilt nur heute (beim nächsten Kontakt am Folgetag wird neu geplant)
+            if minuten > 0 && iso == Ablage.isoTag(kalender: Calendar.current.component(.weekday, from: Date())) {
+                let b = Ablage.bonusHeute
+                minuten = b < 0 ? 0 : minuten + b
+            }
             let tag = Ablage.kalenderTag(iso: iso)
             var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
             for m in stride(from: stufe, through: 8 * 60, by: stufe) { events[DeviceActivityEvent.Name("s\(m)")] = event(a, m) }

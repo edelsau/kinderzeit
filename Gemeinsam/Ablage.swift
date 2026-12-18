@@ -41,6 +41,21 @@ enum Ablage {
         get { lesen("erlaubt") }
         set { schreiben(newValue, "erlaubt") }
     }
+    /// Zusatzzeit von den Eltern: gilt nur für den Tag "bonusTag" (yyyy-MM-dd). -1 = heute ohne Limit.
+    static var bonusTag: String {
+        get { d.string(forKey: "bonusTag") ?? "" }
+        set { d.set(newValue, forKey: "bonusTag") }
+    }
+    static var bonusMin: Int {
+        get { d.integer(forKey: "bonusMin") }
+        set { d.set(newValue, forKey: "bonusMin") }
+    }
+    static var heuteText: String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
+        return f.string(from: Date())
+    }
+    /// Zusatzzeit, die heute gilt (0 wenn keine)
+    static var bonusHeute: Int { bonusTag == heuteText ? bonusMin : 0 }
     static var gesperrtSeit: Date? {
         get { d.object(forKey: "gesperrtSeit") as? Date }
         set { d.set(newValue, forKey: "gesperrtSeit") }
@@ -63,7 +78,12 @@ enum Ablage {
     /// Calendar-Wochentag (1 = Sonntag … 7 = Samstag) aus ISO-Wochentag (1 = Montag … 7 = Sonntag)
     static func kalenderTag(iso: Int) -> Int { iso % 7 + 1 }
     static func isoTag(kalender: Int) -> Int { kalender == 1 ? 7 : kalender - 1 }
-    static var limitHeute: Int { limits[isoTag(kalender: Calendar.current.component(.weekday, from: Date()))] ?? 0 }
+    static var limitHeute: Int {
+        let l = limits[isoTag(kalender: Calendar.current.component(.weekday, from: Date()))] ?? 0
+        if l <= 0 { return 0 }
+        let b = bonusHeute
+        return b < 0 ? 0 : l + b
+    }
 }
 
 /// Kleine Verbindung zum eigenen Server (ipad-steuerung, CT 112).
@@ -96,12 +116,22 @@ enum Server {
     }
 
     static func konfigUebernehmen(_ e: [String: Any]) {
+        var neuPlanen = false
+        if let tag = e["tag"] as? String {
+            let b = (e["bonus"] as? NSNumber)?.intValue ?? 0
+            if tag != Ablage.bonusTag || b != Ablage.bonusMin {
+                Ablage.bonusTag = tag
+                Ablage.bonusMin = b
+                neuPlanen = true
+            }
+        }
+        defer { if neuPlanen { Sperre.planen() } }
         if let l = e["limits"] as? [String: Any] {
             var neu: [Int: Int] = [:]
             for (k, v) in l { if let t = Int(k), let m = (v as? NSNumber)?.intValue { neu[t] = m } }
             if neu != Ablage.limits {
                 Ablage.limits = neu
-                Sperre.planen()
+                neuPlanen = true
             }
         }
     }
