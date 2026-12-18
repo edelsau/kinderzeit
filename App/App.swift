@@ -28,6 +28,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 t.setTaskCompleted(success: true)
             }
         }
+        // Neue Überwachungs-Logik einmalig nach einem Update einplanen (v2: Nutzungsstufen alle 15 Min.)
+        if Ablage.d.integer(forKey: "planVersion") < 2 {
+            Sperre.planen()
+            Ablage.d.set(2, forKey: "planVersion")
+        }
         Ortung.shared.starten()   // auch beim Neustart durch iOS im Hintergrund
         App.abrufPlanen()
         Task { await Server.konfigHolen() }
@@ -56,6 +61,7 @@ enum App {
     static func statusMelden() { Task { await statusSenden() } }
 
     static func statusSenden() async {
+        try? await Task.sleep(nanoseconds: 1_500_000_000)   // Bildschirmzeit-Status ist direkt nach dem Start noch nicht geladen
         let fc: String
         switch AuthorizationCenter.shared.authorizationStatus {
         case .approved: fc = "erlaubt"

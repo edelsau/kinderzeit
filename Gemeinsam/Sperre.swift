@@ -9,6 +9,7 @@ enum Sperre {
     static let store = ManagedSettingsStore(named: ManagedSettingsStore.Name("tageslimit"))
     static let limitEvent = DeviceActivityEvent.Name("limit")
     static let warnEvent = DeviceActivityEvent.Name("warnung")
+    static let stufe = 15   // Minuten je Nutzungsstufe
 
     static var auswahlLeer: Bool {
         let a = Ablage.auswahl
@@ -39,10 +40,17 @@ enum Sperre {
         aus()
         guard !auswahlLeer, AuthorizationCenter.shared.authorizationStatus == .approved else { return }
         let a = Ablage.auswahl
-        for (iso, minuten) in Ablage.limits where minuten > 0 && minuten < 24 * 60 {
+        // Jeden Tag überwachen: Nutzungsstufen alle 15 Min. (bis 8 Std.) für die Tageskurve in AgroAktiv,
+        // dazu Warnung und Limit, falls für den Tag eines gesetzt ist.
+        for iso in 1...7 {
+            let minuten = Ablage.limits[iso] ?? 0
             let tag = Ablage.kalenderTag(iso: iso)
-            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [limitEvent: event(a, minuten)]
-            if minuten > 20 { events[warnEvent] = event(a, minuten - 10) }
+            var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
+            for m in stride(from: stufe, through: 8 * 60, by: stufe) { events[DeviceActivityEvent.Name("s\(m)")] = event(a, m) }
+            if minuten > 0 && minuten < 24 * 60 {
+                events[limitEvent] = event(a, minuten)
+                if minuten > 20 { events[warnEvent] = event(a, minuten - 10) }
+            }
             let plan = DeviceActivitySchedule(
                 intervalStart: DateComponents(hour: 0, minute: 0, weekday: tag),
                 intervalEnd: DateComponents(hour: 23, minute: 59, weekday: tag),

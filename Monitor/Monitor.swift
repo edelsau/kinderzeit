@@ -17,7 +17,9 @@ class Monitor: DeviceActivityMonitor {
 
     override func eventDidReachThreshold(_ event: DeviceActivityEvent.Name, activity: DeviceActivityName) {
         super.eventDidReachThreshold(event, activity: activity)
-        if event == Sperre.warnEvent {
+        if event.rawValue.hasPrefix("s"), let m = Int(event.rawValue.dropFirst()) {
+            stufeMelden(m)
+        } else if event == Sperre.warnEvent {
             hinweis("Noch 10 Minuten", "Deine Bildschirmzeit für heute ist bald aufgebraucht.")
             melden("warnung")
         } else if event == Sperre.limitEvent {
@@ -25,6 +27,16 @@ class Monitor: DeviceActivityMonitor {
             hinweis("Bildschirmzeit aufgebraucht", "Für heute ist Schluss. Morgen geht es wieder.")
             melden("limit")
         }
+    }
+
+    private func stufeMelden(_ minuten: Int) {
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            await Server.senden(["_type": "kz_nutzung", "minuten": minuten, "tst": Int(Date().timeIntervalSince1970),
+                                 "limit": Ablage.limitHeute])
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 15)
     }
 
     private func hinweis(_ titel: String, _ text: String) {
