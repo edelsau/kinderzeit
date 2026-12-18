@@ -38,6 +38,9 @@ struct Hauptansicht: View {
                 }
                 Section {
                     Button("Eltern-Bereich") { pin = ""; pinFrage = true }
+                } footer: {
+                    Text("Version " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") + "." +
+                         (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))
                 }
             }
             .navigationTitle(Ablage.name.isEmpty ? "Kinderzeit" : "Kinderzeit – \(Ablage.name)")
