@@ -1,6 +1,7 @@
 import SwiftUI
 import BackgroundTasks
 import FamilyControls
+import DeviceActivity
 import UserNotifications
 
 @main
@@ -64,12 +65,21 @@ enum App {
 
     static func statusSenden() async {
         try? await Task.sleep(nanoseconds: 1_500_000_000)   // Bildschirmzeit-Status ist direkt nach dem Start noch nicht geladen
+        // Status kann direkt nach dem Start noch „offen“ melden, obwohl er erlaubt ist: einmal nachfassen
+        if AuthorizationCenter.shared.authorizationStatus != .approved {
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+        }
         let fc: String
         switch AuthorizationCenter.shared.authorizationStatus {
         case .approved: fc = "erlaubt"
         case .denied: fc = "abgelehnt"
         default: fc = "offen"
         }
+        // Überwachung kann verloren gehen (Bildschirmzeit kurz entzogen, Update, Neustart):
+        // ist sie erlaubt, aber nichts wird überwacht, sofort neu einplanen
+        let center = DeviceActivityCenter()
+        if fc == "erlaubt" && center.activities.isEmpty { Sperre.planen() }
+        let ueberwacht = center.activities.count
         let a = Ablage.auswahl, e = Ablage.erlaubt
         let n = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         await Server.senden([
@@ -82,6 +92,7 @@ enum App {
             "erlaubt": e.applicationTokens.count + e.categoryTokens.count + e.webDomainTokens.count,
             "hinweise": n == .authorized ? "an" : "aus",
             "gesperrt": Ablage.gesperrtSeit != nil,
+            "ueberwacht": ueberwacht,
         ])
     }
 }
