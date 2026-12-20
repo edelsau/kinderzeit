@@ -1,0 +1,30 @@
+plugins { id 'com.android.application' }
+
+def props = new Properties()
+def pf = rootProject.file('keystore.properties')
+if (pf.exists()) props.load(new FileInputStream(pf))
+def vc = (System.getenv('KZ_VERSION_CODE') ?: '1').toInteger()
+
+android {
+    namespace 'de.agroaktiv.kinderzeit'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'de.agroaktiv.kinderzeit'
+        minSdk 28
+        targetSdk 34
+        versionCode vc
+        versionName "2.0.${vc}"
+    }
+    signingConfigs {
+        rel {
+            if (pf.exists()) {
+                storeFile file(props['storeFile']); storePassword props['storePassword']
+                keyAlias props['keyAlias']; keyPassword props['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.rel }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

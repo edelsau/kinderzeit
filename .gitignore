@@ -1,3 +1,8 @@
 *.xcodeproj
 build/
 *.ipa
+android/keystore.properties
+android/*.jks
+android/.gradle/
+android/app/build/
+android/build/
