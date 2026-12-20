@@ -275,6 +275,11 @@ public class Waechter extends Service {
                 byte[] buf = new byte[65536]; int n;
                 while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             }
+            // Installationssperre kurz lösen (wird nach dem Neustart der App in Regeln.anwenden wieder gesetzt)
+            try {
+                Regeln.dpm(this).clearUserRestriction(Regeln.admin(this), android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
+                Regeln.dpm(this).clearUserRestriction(Regeln.admin(this), android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY);
+            } catch (Exception ignored) { }
             PackageInstaller pi = getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             sp.setAppPackageName(getPackageName());
