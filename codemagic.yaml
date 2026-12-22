@@ -3,12 +3,16 @@
 #   TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (Inhalt der .p8-Datei, geheim),
 #   GERAETE ("Name;UDID" je Zeile, geheim), KZ_UPLOAD_KEY (geheim),
 #   CERT_KEY (privater RSA-Schlüssel für das Entwickler-Zertifikat, geheim)
+#
+# Jeder Bau erneuert die Entwicklungsprofile (scripts/signatur_erneuern.py), die App gilt danach wieder ein Jahr.
+# "kinderzeit-monatlich" läuft wöchentlich per Zeitplan (Codemagic → Scheduled builds) und baut nur,
+# wenn die Fassung auf dem Server älter als 27 Tage ist. Versionsnummer = letzte Nummer auf dem Server + 1.
 workflows:
   kinderzeit:
     name: Kinderzeit bauen
     instance_type: mac_mini_m2
     max_build_duration: 45
-    environment:
+    environment: &umgebung
       groups:
         - kinderzeit
       xcode: latest
@@ -29,6 +33,8 @@ workflows:
           printf '%s\n' "$ASC_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
       - name: Kinder-iPhones registrieren
         script: python3 scripts/geraete_registrieren.py
+      - name: Signatur erneuern
+        script: python3 scripts/signatur_erneuern.py
       - name: Signierung (Zertifikat + Entwicklungsprofile)
         script: |
           set -e
@@ -46,7 +52,9 @@ workflows:
       - name: Projekt erzeugen
         script: |
           set -e
-          export BUILD_NUMMER=${BUILD_NUMBER:-1}
+          export BUILD_NUMMER=$(curl -sS --fail https://mdm.agroaktiv.de/kz/version.json | python3 -c 'import json,sys; print(int(json.load(sys.stdin)["version"].split(".")[-1]) + 1)')
+          echo "$BUILD_NUMMER" > /tmp/bau_nummer
+          echo "Version 1.0.$BUILD_NUMMER"
           xcodegen generate
           xcode-project use-profiles
       - name: App bauen
@@ -59,8 +67,31 @@ workflows:
           set -e
           IPA=$(ls build/ios/ipa/*.ipa | head -1)
           curl -sS --fail -X POST --data-binary @"$IPA" \
-            -H "Content-Type: application/octet-stream" -H "X-Version: 1.0.${BUILD_NUMBER:-1}" \
+            -H "Content-Type: application/octet-stream" -H "X-Version: 1.0.$(cat /tmp/bau_nummer)" \
             "https://mdm.agroaktiv.de/kz/upload/${KZ_UPLOAD_KEY}"
-    artifacts:
+    artifacts: &ergebnisse
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
+
+  kinderzeit-monatlich:
+    name: Kinderzeit monatlich erneuern
+    instance_type: mac_mini_m2
+    max_build_duration: 45
+    environment: *umgebung
+    scripts:
+      - name: Alter prüfen und bei Bedarf bauen
+        script: |
+          set -e
+          TAGE=$(curl -sS --fail https://mdm.agroaktiv.de/kz/version.json | python3 -c 'import json,sys,datetime as d; print((d.datetime.now()-d.datetime.strptime(json.load(sys.stdin)["zeit"][:19],"%Y-%m-%d %H:%M:%S")).days)')
+          echo "Fassung auf dem Server ist $TAGE Tage alt"
+          if [ "$TAGE" -lt 27 ]; then echo "Noch frisch, kein Bau nötig."; exit 0; fi
+          pip3 install --break-system-packages pyyaml || pip3 install pyyaml
+          python3 - <<'PY'
+          import subprocess, sys
+          import yaml
+          for s in yaml.safe_load(open("codemagic.yaml"))["workflows"]["kinderzeit"]["scripts"]:
+              print("==", s["name"], flush=True)
+              if subprocess.run(["bash", "-e", "-c", s["script"]]).returncode:
+                  sys.exit("Fehlgeschlagen: " + s["name"])
+          PY
+    artifacts: *ergebnisse
