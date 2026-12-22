@@ -12,7 +12,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import NameOID
 
-APPS = {"de.agroaktiv.kinderzeit", "de.agroaktiv.kinderzeit.monitor"}
+APPS = {"de.agroaktiv.kinderzeit", "de.agroaktiv.kinderzeit.monitor", "de.agroaktiv.kinderzeit.schild",
+        "de.agroaktiv.kinderzeit.schildknopf", "de.agroaktiv.kinderzeit.push"}
 MINDEST_TAGE = 200
 key_id, issuer = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"]
 asc = open(os.path.expanduser("~/.appstoreconnect/private_keys/AuthKey_%s.p8" % key_id)).read()
