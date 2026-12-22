@@ -43,7 +43,7 @@ workflows:
           export APP_STORE_CONNECT_ISSUER_ID="$ASC_ISSUER_ID"
           export APP_STORE_CONNECT_KEY_IDENTIFIER="$ASC_KEY_ID"
           export APP_STORE_CONNECT_PRIVATE_KEY=@file:$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          for b in de.agroaktiv.kinderzeit de.agroaktiv.kinderzeit.monitor; do
+          for b in de.agroaktiv.kinderzeit de.agroaktiv.kinderzeit.monitor de.agroaktiv.kinderzeit.schild de.agroaktiv.kinderzeit.schildknopf de.agroaktiv.kinderzeit.push; do
             app-store-connect fetch-signing-files "$b" --type IOS_APP_DEVELOPMENT --strict-match-identifier \
               --create --certificate-key=@file:/tmp/zert_key.pem
           done

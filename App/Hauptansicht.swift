@@ -27,6 +27,7 @@ struct Hauptansicht: View {
                     zeile("Tageslimit", m > 0 ? dauer(m) : "kein Limit", true)
                     if Ablage.gesperrtSeit != nil {
                         Text("Für heute aufgebraucht. Morgen geht es wieder.").foregroundStyle(.red)
+                        Button("Freigabe prüfen") { Task { await Server.konfigHolen(); stand = Date() } }
                     }
                 }
                 if ortung.status != .authorizedAlways {

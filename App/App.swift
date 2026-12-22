@@ -36,10 +36,31 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             Sperre.planen()
             Ablage.d.set(2, forKey: "planVersion")
         }
+        application.registerForRemoteNotifications()
         Ortung.shared.starten()   // auch beim Neustart durch iOS im Hintergrund
         App.abrufPlanen()
         Task { await Server.konfigHolen() }
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        let t = token.map { String(format: "%02x", $0) }.joined()
+        if t != Ablage.pushToken { Ablage.pushToken = t; App.statusMelden() }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { await Server.senden(["_type": "kz_fehler", "text": "Push-Anmeldung: \(error.localizedDescription)"]) }
+    }
+
+    /// Anstoß vom Server (Freigabe oder Limit geändert)
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler fertig: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task {
+            Server.weg = "push"
+            let ok = await Server.konfigHolen()
+            Server.weg = "app"
+            fertig(ok ? .newData : .failed)
+        }
     }
 }
 
@@ -78,7 +99,8 @@ enum App {
         // Überwachung kann verloren gehen (Bildschirmzeit kurz entzogen, Update, Neustart):
         // ist sie erlaubt, aber nichts wird überwacht, sofort neu einplanen
         let center = DeviceActivityCenter()
-        if fc == "erlaubt" && center.activities.isEmpty { Sperre.planen() }
+        if fc == "erlaubt" && (Ablage.planOffen || !center.activities.contains { !Sperre.istPruefung($0) }) { Sperre.planen() }
+        if Ablage.gesperrtSeit != nil && !Sperre.pruefungLaeuft { Sperre.pruefungPlanen() }
         let ueberwacht = center.activities.count
         let a = Ablage.auswahl, e = Ablage.erlaubt
         let n = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -93,6 +115,7 @@ enum App {
             "hinweise": n == .authorized ? "an" : "aus",
             "gesperrt": Ablage.gesperrtSeit != nil,
             "ueberwacht": ueberwacht,
+            "push_token": Ablage.pushToken,
         ])
     }
 }

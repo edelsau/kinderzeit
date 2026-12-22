@@ -7,11 +7,13 @@ import UserNotifications
 class Monitor: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        if Sperre.istPruefung(activity) { return }
         Sperre.aus()   // neuer Tag: wieder frei
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        if Sperre.istPruefung(activity) { pruefen(activity); return }
         Sperre.aus()
     }
 
@@ -27,6 +29,19 @@ class Monitor: DeviceActivityMonitor {
             hinweis("Bildschirmzeit aufgebraucht", "Für heute ist Schluss. Morgen geht es wieder.")
             melden("limit")
         }
+    }
+
+    /// Solange gesperrt ist: beim Server nachfragen, ob es eine Freigabe gibt, und die nächste Prüfung einplanen.
+    private func pruefen(_ activity: DeviceActivityName) {
+        guard Ablage.gesperrtSeit != nil else { return }
+        Sperre.pruefungPlanen(nach: activity)   // zuerst, damit die Kette auch bei einem Abbruch weiterläuft
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            Server.weg = "pruefung"
+            await Server.konfigHolen(timeout: 12)
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 15)
     }
 
     private func stufeMelden(_ minuten: Int) {

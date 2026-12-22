@@ -65,6 +65,25 @@ enum Ablage {
         set { d.set(newValue, forKey: "letzteMeldung") }
     }
 
+    /// Letztes „Freigabe prüfen“ auf dem Sperrbildschirm und ob der Server dabei erreichbar war
+    static var letztePruefung: Date? {
+        get { d.object(forKey: "letztePruefung") as? Date }
+        set { d.set(newValue, forKey: "letztePruefung") }
+    }
+    static var pruefungOk: Bool {
+        get { d.bool(forKey: "pruefungOk") }
+        set { d.set(newValue, forKey: "pruefungOk") }
+    }
+    /// Neue Limits/Freigaben sind da, konnten aber noch nicht eingeplant werden (Bildschirmzeit-Status noch nicht geladen)
+    static var planOffen: Bool {
+        get { d.bool(forKey: "planOffen") }
+        set { d.set(newValue, forKey: "planOffen") }
+    }
+    static var pushToken: String {
+        get { d.string(forKey: "pushToken") ?? "" }
+        set { d.set(newValue, forKey: "pushToken") }
+    }
+
     private static func lesen(_ k: String) -> FamilyActivitySelection {
         guard let data = d.data(forKey: k), let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) else {
             return FamilyActivitySelection()
@@ -90,6 +109,8 @@ enum Ablage {
 enum Server {
     /// wird gesendet, wenn sich Limits/Freigaben geändert haben (für die Anzeige in der App)
     static let geaendert = Notification.Name("KinderzeitGeaendert")
+    /// Worüber die Freigabe geholt wurde (app, takt, push, knopf, pruefung) – nur fürs Protokoll
+    static var weg = "app"
     /// Schickt ein JSON-Objekt an die Meldeadresse. Antwort ist eine JSON-Liste; darin ggf. {"_type":"kz_konfig",...}.
     @discardableResult
     static func senden(_ daten: [String: Any]) async -> Bool {
@@ -103,34 +124,41 @@ enum Server {
         guard let (data, antw) = try? await URLSession.shared.data(for: r),
               (antw as? HTTPURLResponse)?.statusCode == 200 else { return false }
         if let liste = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
-            for e in liste where e["_type"] as? String == "kz_konfig" { konfigUebernehmen(e) }
+            var neu = false
+            for e in liste where e["_type"] as? String == "kz_konfig" { if konfigUebernehmen(e) { neu = true } }
+            if neu && daten["_type"] as? String != "kz_stand" { await standMelden() }
         }
         return true
     }
 
     /// Holt die Einstellungen (Tageslimits) vom Server.
-    static func konfigHolen() async {
-        guard let url = Ablage.ortURL?.appendingPathComponent("app") else { return }
-        guard let (data, antw) = try? await URLSession.shared.data(from: url),
+    @discardableResult
+    static func konfigHolen(timeout: TimeInterval = 20) async -> Bool {
+        guard let url = Ablage.ortURL?.appendingPathComponent("app") else { return false }
+        let r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        guard let (data, antw) = try? await URLSession.shared.data(for: r),
               (antw as? HTTPURLResponse)?.statusCode == 200,
-              let e = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
-        konfigUebernehmen(e)
+              let e = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        if konfigUebernehmen(e) { await standMelden() }
+        return true
     }
 
-    static func konfigUebernehmen(_ e: [String: Any]) {
-        var neuPlanen = false
+    /// Bestätigt dem Server, dass eine geänderte Freigabe auf dem Handy wirklich gilt.
+    static func standMelden() async {
+        await senden(["_type": "kz_stand", "gesperrt": Ablage.gesperrtSeit != nil, "bonus": Ablage.bonusHeute,
+                      "limit": Ablage.limitHeute, "weg": weg])
+    }
+
+    /// true, wenn sich etwas geändert hat und neu eingeplant wurde
+    @discardableResult
+    static func konfigUebernehmen(_ e: [String: Any]) -> Bool {
+        var neuPlanen = Ablage.planOffen
         if let tag = e["tag"] as? String {
             let b = (e["bonus"] as? NSNumber)?.intValue ?? 0
             if tag != Ablage.bonusTag || b != Ablage.bonusMin {
                 Ablage.bonusTag = tag
                 Ablage.bonusMin = b
                 neuPlanen = true
-            }
-        }
-        defer {
-            if neuPlanen {
-                Sperre.planen()
-                DispatchQueue.main.async { NotificationCenter.default.post(name: Server.geaendert, object: nil) }
             }
         }
         if let l = e["limits"] as? [String: Any] {
@@ -141,5 +169,8 @@ enum Server {
                 neuPlanen = true
             }
         }
+        guard neuPlanen, Sperre.planen() else { return false }
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Server.geaendert, object: nil) }
+        return true
     }
 }
