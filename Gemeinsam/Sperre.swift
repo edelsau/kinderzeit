@@ -33,10 +33,32 @@ enum Sperre {
         Ablage.gesperrtSeit = nil
     }
 
+    // MARK: Wecker für das Ende der Ortungspause
+    static let ortungWecker = DeviceActivityName("ortungan")
+
+    /// iOS ruft am Ende der Pause die Monitor-Erweiterung auf, auch wenn die App nicht läuft.
+    /// Der Zeitraum muss mindestens 15 Minuten lang sein, deshalb beginnt er 20 Minuten vor dem Ende (darf schon laufen).
+    static func ortungWeckerPlanen() {
+        let center = DeviceActivityCenter()
+        center.stopMonitoring([ortungWecker])
+        guard let ende = Ablage.ortAusBis, ende > Date() else { return }
+        let teile: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute, .second]
+        let plan = DeviceActivitySchedule(
+            intervalStart: Calendar.current.dateComponents(teile, from: ende.addingTimeInterval(-20 * 60)),
+            intervalEnd: Calendar.current.dateComponents(teile, from: ende.addingTimeInterval(5)),
+            repeats: false)
+        do {
+            try center.startMonitoring(ortungWecker, during: plan)
+        } catch {
+            Task { await Server.senden(["_type": "kz_fehler", "text": "Ortungs-Wecker: \(error.localizedDescription)"]) }
+        }
+    }
+
     /// Plant alle Wochentage neu. Wird aufgerufen, wenn sich Limits oder Auswahl ändern.
     static func planen() {
         let center = DeviceActivityCenter()
         center.stopMonitoring()
+        defer { ortungWeckerPlanen() }   // stopMonitoring() hat auch den Wecker gelöscht
         aus()
         guard !auswahlLeer, AuthorizationCenter.shared.authorizationStatus == .approved else { return }
         let a = Ablage.auswahl

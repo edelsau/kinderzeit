@@ -52,6 +52,17 @@ if not rest or max(rest) < MINDEST_TAGE:
         "certificateType": "IOS_DEVELOPMENT", "csrContent": csr.public_bytes(serialization.Encoding.PEM).decode()}}})
     print("Zertifikat: neues angelegt")
 
+# Push für die Haupt-App einschalten (nötig für aps-environment), falls noch nicht geschehen
+for b in api("GET", "bundleIds?limit=200&filter%5Bidentifier%5D=de.agroaktiv.kinderzeit")["data"]:
+    if b["attributes"]["identifier"] != "de.agroaktiv.kinderzeit":
+        continue
+    hat = {c["attributes"]["capabilityType"] for c in api("GET", "bundleIds/%s/bundleIdCapabilities" % b["id"])["data"]}
+    if "PUSH_NOTIFICATIONS" not in hat:
+        api("POST", "bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities",
+            "attributes": {"capabilityType": "PUSH_NOTIFICATIONS"},
+            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": b["id"]}}}}})
+        print("Push für die App eingeschaltet")
+
 antwort = api("GET", "profiles?limit=200&include=bundleId&filter%5BprofileType%5D=IOS_APP_DEVELOPMENT")
 kennung = {i["id"]: i["attributes"]["identifier"] for i in antwort.get("included", []) if i["type"] == "bundleIds"}
 for p in antwort["data"]:

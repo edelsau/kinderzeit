@@ -16,8 +16,15 @@ struct Hauptansicht: View {
         return NavigationStack {
             List {
                 Section {
-                    zeile("Standort", ortung.status == .authorizedAlways ? "aktiv" : "bitte erlauben",
-                          ortung.status == .authorizedAlways)
+                    if let b = ortung.ausBis, b > Date() {
+                        HStack {
+                            Text("Standort"); Spacer()
+                            Text("aus bis " + b.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                        }
+                    } else {
+                        zeile("Standort", ortung.status == .authorizedAlways ? "aktiv" : "bitte erlauben",
+                              ortung.status == .authorizedAlways)
+                    }
                     if let t = Ablage.letzteMeldung {
                         HStack { Text("Zuletzt gemeldet"); Spacer(); Text(t, style: .relative).foregroundStyle(.secondary) }
                     }

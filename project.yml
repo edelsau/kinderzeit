@@ -27,7 +27,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
-        UIBackgroundModes: [location, fetch]
+        UIBackgroundModes: [location, fetch, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [de.agroaktiv.kinderzeit.melden]
         NSLocationWhenInUseUsageDescription: "Kinderzeit meldet deinen Standort an deine Eltern."
         NSLocationAlwaysAndWhenInUseUsageDescription: "Kinderzeit meldet deinen Standort auch im Hintergrund an deine Eltern, damit sie wissen, wo du bist."
@@ -38,6 +38,7 @@ targets:
       path: App/Kinderzeit.entitlements
       properties:
         com.apple.developer.family-controls: true
+        aps-environment: development
         com.apple.security.application-groups: [group.group.de.agroaktiv.kinderzeit]
     settings:
       base:

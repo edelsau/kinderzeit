@@ -12,6 +12,8 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var zuletzt: CLLocation?
     private var takt: Timer?
     private var letzteGesendet = Date.distantPast
+    private var endeTimer: Timer?
+    @Published var ausBis: Date?
     static let taktSekunden: TimeInterval = 300   // alle 5 Minuten: Freigaben/Limits holen + Position melden
 
     override init() {
@@ -24,7 +26,34 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
         UIDevice.current.isBatteryMonitoringEnabled = true
     }
 
-    func starten() {
+    /// Setzt um, was gerade gilt: Ortung an oder (vom anderen Elternteil) aus. Darf beliebig oft aufgerufen werden.
+    func anwenden() {
+        endeTimer?.invalidate(); endeTimer = nil
+        if Ablage.ortungAus, let ende = Ablage.ortAusBis {
+            ausBis = ende
+            // alles beenden, was den Standort benutzt; iOS zeigt danach keine Ortung mehr an
+            takt?.invalidate(); takt = nil
+            lm.stopUpdatingLocation()
+            lm.stopMonitoringSignificantLocationChanges()
+            lm.stopMonitoringVisits()
+            for r in lm.monitoredRegions { lm.stopMonitoring(for: r) }
+            lm.allowsBackgroundLocationUpdates = false
+            zuletzt = nil
+            // läuft die App am Ende gerade, schaltet sie selbst wieder ein; sonst wecken Monitor-Erweiterung, Push und Abruf
+            let t = Timer(fire: ende.addingTimeInterval(1), interval: 0, repeats: false) { [weak self] _ in
+                self?.anwenden(); App.statusMelden()
+            }
+            RunLoop.main.add(t, forMode: .common)
+            endeTimer = t
+        } else {
+            ausBis = nil
+            einschalten()
+        }
+    }
+
+    func starten() { anwenden() }
+
+    private func einschalten() {
         switch lm.authorizationStatus {
         case .notDetermined: lm.requestWhenInUseAuthorization()
         case .authorizedWhenInUse: lm.requestAlwaysAuthorization()
@@ -68,9 +97,10 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     /// Einmal kurz orten (z. B. beim Hintergrund-Abruf).
-    func jetzt() { lm.requestLocation() }
+    func jetzt() { if !Ablage.ortungAus { lm.requestLocation() } }
 
     var statusText: String {
+        if Ablage.ortungAus { return "ausgeschaltet" }
         switch status {
         case .authorizedAlways: return genau ? "immer" : "immer (ungenau)"
         case .authorizedWhenInUse: return "nur beim Benutzen"
@@ -89,7 +119,7 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ m: CLLocationManager, didUpdateLocations orte: [CLLocation]) {
-        guard let l = orte.last, l.horizontalAccuracy >= 0 else { return }
+        guard !Ablage.ortungAus, let l = orte.last, l.horizontalAccuracy >= 0 else { return }
         zaun(um: l, m)
         if let z = zuletzt, l.timestamp.timeIntervalSince(z.timestamp) < 60, l.distance(from: z) < 50 { return }
         zuletzt = l
@@ -102,7 +132,7 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
         schicken(lat: v.coordinate.latitude, lon: v.coordinate.longitude, acc: v.horizontalAccuracy, tst: t, vel: nil)
     }
 
-    func locationManager(_ m: CLLocationManager, didExitRegion r: CLRegion) { m.requestLocation() }
+    func locationManager(_ m: CLLocationManager, didExitRegion r: CLRegion) { jetzt() }
     func locationManager(_ m: CLLocationManager, didFailWithError e: Error) {}
 
     private func zaun(um l: CLLocation, _ m: CLLocationManager) {
@@ -114,6 +144,7 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     private func schicken(lat: Double, lon: Double, acc: Double, tst: Date, vel: Double?) {
+        guard !Ablage.ortungAus else { return }
         letzteGesendet = Date()
         var d: [String: Any] = ["_type": "location", "lat": lat, "lon": lon, "acc": Int(acc.rounded()),
                                 "tst": Int(tst.timeIntervalSince1970), "tid": "KZ"]

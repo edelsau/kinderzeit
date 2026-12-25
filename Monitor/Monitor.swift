@@ -7,11 +7,13 @@ import UserNotifications
 class Monitor: DeviceActivityMonitor {
     override func intervalDidStart(for activity: DeviceActivityName) {
         super.intervalDidStart(for: activity)
+        if activity == Sperre.ortungWecker { return }
         Sperre.aus()   // neuer Tag: wieder frei
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         super.intervalDidEnd(for: activity)
+        if activity == Sperre.ortungWecker { ortungAn(); return }
         Sperre.aus()
     }
 
@@ -27,6 +29,17 @@ class Monitor: DeviceActivityMonitor {
             hinweis("Bildschirmzeit aufgebraucht", "Für heute ist Schluss. Morgen geht es wieder.")
             melden("limit")
         }
+    }
+
+    /// Ende der Ortungspause: Die Ortung selbst kann nur die App starten. Der Server weckt sie daraufhin per Push.
+    private func ortungAn() {
+        guard !Ablage.ortungAus else { return }   // wurde inzwischen verlängert
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            await Server.senden(["_type": "kz_ort_wecker", "tst": Int(Date().timeIntervalSince1970)])
+            sem.signal()
+        }
+        _ = sem.wait(timeout: .now() + 15)
     }
 
     private func stufeMelden(_ minuten: Int) {

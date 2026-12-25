@@ -65,6 +65,17 @@ enum Ablage {
         set { d.set(newValue, forKey: "letzteMeldung") }
     }
 
+    /// Ortung vom anderen Elternteil ausgeschaltet bis zu diesem Zeitpunkt (kommt vom Server). Danach gilt sie von selbst wieder.
+    static var ortAusBis: Date? {
+        get { d.object(forKey: "ortAusBis") as? Date }
+        set { d.set(newValue, forKey: "ortAusBis") }
+    }
+    static var ortungAus: Bool { (ortAusBis ?? .distantPast) > Date() }
+    static var pushToken: String {
+        get { d.string(forKey: "pushToken") ?? "" }
+        set { d.set(newValue, forKey: "pushToken") }
+    }
+
     private static func lesen(_ k: String) -> FamilyActivitySelection {
         guard let data = d.data(forKey: k), let s = try? JSONDecoder().decode(FamilyActivitySelection.self, from: data) else {
             return FamilyActivitySelection()
@@ -90,6 +101,8 @@ enum Ablage {
 enum Server {
     /// wird gesendet, wenn sich Limits/Freigaben geändert haben (für die Anzeige in der App)
     static let geaendert = Notification.Name("KinderzeitGeaendert")
+    /// wird gesendet, wenn der Server die Ortung aus- oder eingeschaltet hat
+    static let ortungGeaendert = Notification.Name("KinderzeitOrtungGeaendert")
     /// Schickt ein JSON-Objekt an die Meldeadresse. Antwort ist eine JSON-Liste; darin ggf. {"_type":"kz_konfig",...}.
     @discardableResult
     static func senden(_ daten: [String: Any]) async -> Bool {
@@ -119,6 +132,15 @@ enum Server {
 
     static func konfigUebernehmen(_ e: [String: Any]) {
         var neuPlanen = false
+        // Ortungspause: Sekunden seit 1970, 0 = Ortung an. Fehlt das Feld (alter Server), bleibt alles, wie es ist.
+        if let s = (e["ort_aus_bis"] as? NSNumber)?.doubleValue {
+            let neu: Date? = s > Date().timeIntervalSince1970 ? Date(timeIntervalSince1970: s) : nil
+            if neu != Ablage.ortAusBis {
+                Ablage.ortAusBis = neu
+                Sperre.ortungWeckerPlanen()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Server.ortungGeaendert, object: nil) }
+            }
+        }
         if let tag = e["tag"] as? String {
             let b = (e["bonus"] as? NSNumber)?.intValue ?? 0
             if tag != Ablage.bonusTag || b != Ablage.bonusMin {

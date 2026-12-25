@@ -24,9 +24,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         BGTaskScheduler.shared.register(forTaskWithIdentifier: App.abrufID, using: nil) { t in
             App.abrufPlanen()
-            Ortung.shared.jetzt()
             Task {
                 await Server.konfigHolen()
+                await MainActor.run { Ortung.shared.anwenden(); Ortung.shared.jetzt() }
+                App.abrufPlanen()   // Ende der Ortungspause kann sich geändert haben
                 await App.statusSenden()
                 t.setTaskCompleted(success: true)
             }
@@ -36,10 +37,36 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             Sperre.planen()
             Ablage.d.set(2, forKey: "planVersion")
         }
+        NotificationCenter.default.addObserver(forName: Server.ortungGeaendert, object: nil, queue: .main) { _ in
+            Ortung.shared.anwenden()
+            App.abrufPlanen()
+            App.statusMelden()
+        }
+        application.registerForRemoteNotifications()
         Ortung.shared.starten()   // auch beim Neustart durch iOS im Hintergrund
         App.abrufPlanen()
         Task { await Server.konfigHolen() }
         return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
+        let t = token.map { String(format: "%02x", $0) }.joined()
+        if t != Ablage.pushToken { Ablage.pushToken = t; App.statusMelden() }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        Task { await Server.senden(["_type": "kz_fehler", "text": "Push-Anmeldung: \(error.localizedDescription)"]) }
+    }
+
+    /// Anstoß vom Server (Freigabe, Limit oder Ortung geändert)
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler fertig: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task {
+            await Server.konfigHolen()
+            await MainActor.run { Ortung.shared.anwenden(); Ortung.shared.jetzt() }
+            await App.statusSenden()
+            fertig(.newData)
+        }
     }
 }
 
@@ -57,7 +84,9 @@ enum App {
 
     static func abrufPlanen() {
         let r = BGAppRefreshTaskRequest(identifier: abrufID)
-        r.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
+        var wann = Date(timeIntervalSinceNow: 30 * 60)
+        if Ablage.ortungAus, let ende = Ablage.ortAusBis, ende < wann { wann = ende }
+        r.earliestBeginDate = wann
         try? BGTaskScheduler.shared.submit(r)
     }
 
@@ -78,7 +107,7 @@ enum App {
         // Überwachung kann verloren gehen (Bildschirmzeit kurz entzogen, Update, Neustart):
         // ist sie erlaubt, aber nichts wird überwacht, sofort neu einplanen
         let center = DeviceActivityCenter()
-        if fc == "erlaubt" && center.activities.isEmpty { Sperre.planen() }
+        if fc == "erlaubt" && !center.activities.contains(where: { $0 != Sperre.ortungWecker }) { Sperre.planen() }
         let ueberwacht = center.activities.count
         let a = Ablage.auswahl, e = Ablage.erlaubt
         let n = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
@@ -93,6 +122,8 @@ enum App {
             "hinweise": n == .authorized ? "an" : "aus",
             "gesperrt": Ablage.gesperrtSeit != nil,
             "ueberwacht": ueberwacht,
+            "push_token": Ablage.pushToken,
+            "ort_pause": true,   // diese Fassung kann die Ortung wirklich ausschalten
         ])
     }
 }
