@@ -7,8 +7,15 @@ import DeviceActivity
 /// Ist das Limit erreicht, ruft iOS die Monitor-Erweiterung auf, und die sperrt die ausgewählten Apps bis Mitternacht.
 enum Sperre {
     static let store = ManagedSettingsStore(named: ManagedSettingsStore.Name("tageslimit"))
-    static let limitEvent = DeviceActivityEvent.Name("limit")
-    static let warnEvent = DeviceActivityEvent.Name("warnung")
+    /// Der Name enthält die geplanten Minuten ("limit120"), damit die Monitor-Erweiterung veraltete Ereignisse erkennt.
+    static func limitEvent(_ minuten: Int) -> DeviceActivityEvent.Name { DeviceActivityEvent.Name("limit\(minuten)") }
+    static func warnEvent(_ limit: Int) -> DeviceActivityEvent.Name { DeviceActivityEvent.Name("warnung\(limit)") }
+
+    /// Gilt das geplante Limit noch? Nein, wenn die Eltern inzwischen mehr Zeit oder „ohne Limit“ gegeben haben.
+    static func giltNoch(limit minuten: Int) -> Bool {
+        let heute = Ablage.limitHeute   // 0 = heute kein Limit
+        return heute > 0 && minuten >= heute
+    }
     static let stufe = 15   // Minuten je Nutzungsstufe
 
     static var auswahlLeer: Bool {
@@ -75,8 +82,8 @@ enum Sperre {
             var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
             for m in stride(from: stufe, through: 8 * 60, by: stufe) { events[DeviceActivityEvent.Name("s\(m)")] = event(a, m) }
             if minuten > 0 && minuten < 24 * 60 {
-                events[limitEvent] = event(a, minuten)
-                if minuten > 20 { events[warnEvent] = event(a, minuten - 10) }
+                events[limitEvent(minuten)] = event(a, minuten)
+                if minuten > 20 { events[warnEvent(minuten)] = event(a, minuten - 10) }
             }
             let plan = DeviceActivitySchedule(
                 intervalStart: DateComponents(hour: 0, minute: 0, weekday: tag),

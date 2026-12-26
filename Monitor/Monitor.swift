@@ -21,10 +21,13 @@ class Monitor: DeviceActivityMonitor {
         super.eventDidReachThreshold(event, activity: activity)
         if event.rawValue.hasPrefix("s"), let m = Int(event.rawValue.dropFirst()) {
             stufeMelden(m)
-        } else if event == Sperre.warnEvent {
+        } else if event.rawValue.hasPrefix("warnung") {
+            if let m = Int(event.rawValue.dropFirst("warnung".count)), !Sperre.giltNoch(limit: m) { return }
             hinweis("Noch 10 Minuten", "Deine Bildschirmzeit für heute ist bald aufgebraucht.")
             melden("warnung")
-        } else if event == Sperre.limitEvent {
+        } else if event.rawValue.hasPrefix("limit") {
+            // Kommt das Ereignis noch vom alten Plan, obwohl schon mehr Zeit freigegeben ist: nicht sperren.
+            if let m = Int(event.rawValue.dropFirst("limit".count)), !Sperre.giltNoch(limit: m) { return }
             Sperre.an()
             hinweis("Bildschirmzeit aufgebraucht", "Für heute ist Schluss. Morgen geht es wieder.")
             melden("limit")
