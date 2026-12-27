@@ -22,8 +22,6 @@ workflows:
       branch_patterns:
         - pattern: main
           include: true
-        - pattern: ortung-pause
-          include: true
     scripts:
       - name: Werkzeuge
         script: |
