@@ -68,9 +68,9 @@ struct Hauptansicht: View {
             .alert("Vater-Bereich", isPresented: $vaterFehlerDa) {
                 Button("OK", role: .cancel) {}
             } message: { Text(vaterFehler) }
-            .alert("Eltern-PIN", isPresented: $pinFrage) {
-                SecureField("PIN", text: $pin).keyboardType(.numberPad)
-                Button("Öffnen") { elternOffen = !Ablage.elternPIN.isEmpty && pin == Ablage.elternPIN }
+            .alert("Code für den Eltern-Bereich", isPresented: $pinFrage) {
+                SecureField("Code", text: $pin).keyboardType(.numberPad)
+                Button("Öffnen") { elternOffen = !Ablage.elternCode.isEmpty && pin == Ablage.elternCode }
                 Button("Abbrechen", role: .cancel) {}
             }
             .onReceive(takt) { stand = $0 }

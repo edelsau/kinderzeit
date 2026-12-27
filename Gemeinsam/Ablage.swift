@@ -15,10 +15,17 @@ enum Ablage {
         get { d.string(forKey: "name") ?? "" }
         set { d.set(newValue, forKey: "name") }
     }
+    /// Eltern-PIN aus der MDM-Konfiguration (Stand der letzten Installation)
     static var elternPIN: String {
         get { d.string(forKey: "elternPIN") ?? "" }
         set { d.set(newValue, forKey: "elternPIN") }
     }
+    /// In AgroAktiv eingestellter Eltern-Code, kommt mit den Einstellungen vom Server und hat Vorrang.
+    static var elternPINServer: String {
+        get { d.string(forKey: "elternPINServer") ?? "" }
+        set { d.set(newValue, forKey: "elternPINServer") }
+    }
+    static var elternCode: String { elternPINServer.isEmpty ? elternPIN : elternPINServer }
 
     /// Tageslimits in Minuten. Schlüssel: ISO-Wochentag 1 = Montag … 7 = Sonntag. 0 oder fehlend = kein Limit.
     static var limits: [Int: Int] {
@@ -169,6 +176,7 @@ enum Server {
 
     static func konfigUebernehmen(_ e: [String: Any]) {
         var neuPlanen = false
+        if let p = e["pin"] as? String, !p.isEmpty, p != Ablage.elternPINServer { Ablage.elternPINServer = p }
         // Ortungspause: Sekunden seit 1970, 0 = Ortung an. Fehlt das Feld (alter Server), bleibt alles, wie es ist.
         if let s = (e["ort_aus_bis"] as? NSNumber)?.doubleValue {
             let neu: Date? = s > Date().timeIntervalSince1970 ? Date(timeIntervalSince1970: s) : nil
