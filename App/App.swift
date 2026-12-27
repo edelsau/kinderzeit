@@ -113,8 +113,6 @@ enum App {
         let n = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         await Server.senden([
             "_type": "kz_status",
-            "version": (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") + " (" +
-                       (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") + ")",
             "ortung": Ortung.shared.statusText,
             "bildschirmzeit": fc,
             "auswahl": a.applicationTokens.count + a.categoryTokens.count + a.webDomainTokens.count,

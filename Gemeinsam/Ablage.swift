@@ -103,6 +103,12 @@ enum Server {
     static let geaendert = Notification.Name("KinderzeitGeaendert")
     /// wird gesendet, wenn der Server die Ortung aus- oder eingeschaltet hat
     static let ortungGeaendert = Notification.Name("KinderzeitOrtungGeaendert")
+    /// z. B. "1.0.15 (15)"; App und Monitor-Erweiterung haben dieselbe Versionsnummer.
+    static var version: String {
+        let i = Bundle.main.infoDictionary
+        return (i?["CFBundleShortVersionString"] as? String ?? "") + " (" + (i?["CFBundleVersion"] as? String ?? "") + ")"
+    }
+
     /// Schickt ein JSON-Objekt an die Meldeadresse. Antwort ist eine JSON-Liste; darin ggf. {"_type":"kz_konfig",...}.
     @discardableResult
     static func senden(_ daten: [String: Any]) async -> Bool {
@@ -112,6 +118,7 @@ enum Server {
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         var x = daten
         x["app"] = "kz"
+        x["version"] = version   // bei jeder Meldung, auch aus der Monitor-Erweiterung: der Server sieht Updates ohne Öffnen der App
         r.httpBody = try? JSONSerialization.data(withJSONObject: x)
         guard let (data, antw) = try? await URLSession.shared.data(for: r),
               (antw as? HTTPURLResponse)?.statusCode == 200 else { return false }
