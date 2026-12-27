@@ -128,6 +128,36 @@ enum Server {
         return true
     }
 
+    /// Antwort des Servers auf eine Aktion im Vater-Bereich.
+    struct VaterStand {
+        var ok = false
+        var text = ""
+        var zeitBis: Date?   // Ende der eingetragenen Vaterzeit, nil = gerade keine
+        var ausBis: Date?    // Ortung ausgeschaltet bis, nil = Ortung an
+    }
+
+    /// Vater-Bereich: Der Code wird nur auf dem Server geprüft und nie auf dem Handy gespeichert. aktion: status, ort_aus, ort_an
+    static func vater(code: String, aktion: String) async -> VaterStand {
+        let keinNetz = VaterStand(text: "Der Server ist gerade nicht erreichbar. Bitte Internet prüfen und noch einmal versuchen.")
+        guard let url = Ablage.ortURL else { return keinNetz }
+        var r = URLRequest(url: url, timeoutInterval: 20)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "_type": "kz_vater", "app": "kz", "version": version, "code": code, "aktion": aktion])
+        guard let (data, antw) = try? await URLSession.shared.data(for: r),
+              (antw as? HTTPURLResponse)?.statusCode == 200,
+              let liste = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+              let v = liste.first(where: { $0["_type"] as? String == "kz_vater" }) else { return keinNetz }
+        for e in liste where e["_type"] as? String == "kz_konfig" { konfigUebernehmen(e) }
+        func zeit(_ k: String) -> Date? {
+            guard let s = (v[k] as? NSNumber)?.doubleValue, s > 0 else { return nil }
+            return Date(timeIntervalSince1970: s)
+        }
+        return VaterStand(ok: (v["ok"] as? NSNumber)?.boolValue ?? false, text: v["text"] as? String ?? "",
+                          zeitBis: zeit("zeit_bis"), ausBis: zeit("aus_bis"))
+    }
+
     /// Holt die Einstellungen (Tageslimits) vom Server.
     static func konfigHolen() async {
         guard let url = Ablage.ortURL?.appendingPathComponent("app") else { return }

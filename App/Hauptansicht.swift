@@ -8,6 +8,12 @@ struct Hauptansicht: View {
     @State private var pinFrage = false
     @State private var pin = ""
     @State private var elternOffen = false
+    @State private var vaterFrage = false
+    @State private var vaterCode = ""
+    @State private var vaterOffen = false
+    @State private var vaterStand = Server.VaterStand()
+    @State private var vaterFehler = ""
+    @State private var vaterFehlerDa = false
     @State private var stand = Date()
     private let takt = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
@@ -46,12 +52,22 @@ struct Hauptansicht: View {
                 }
                 Section {
                     Button("Eltern-Bereich") { pin = ""; pinFrage = true }
+                    Button("Vater-Bereich") { vaterCode = ""; vaterFrage = true }
+                        .alert("Code für den Vater-Bereich", isPresented: $vaterFrage) {
+                            SecureField("Code", text: $vaterCode).keyboardType(.numberPad)
+                            Button("Öffnen") { vaterOeffnen() }
+                            Button("Abbrechen", role: .cancel) {}
+                        }
                 } footer: {
                     Text("Version " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"))
                 }
             }
             .navigationTitle(Ablage.name.isEmpty ? "Kinderzeit" : "Kinderzeit – \(Ablage.name)")
             .navigationDestination(isPresented: $elternOffen) { ElternBereich() }
+            .navigationDestination(isPresented: $vaterOffen) { VaterBereich(code: vaterCode, stand: vaterStand) }
+            .alert("Vater-Bereich", isPresented: $vaterFehlerDa) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(vaterFehler) }
             .alert("Eltern-PIN", isPresented: $pinFrage) {
                 SecureField("PIN", text: $pin).keyboardType(.numberPad)
                 Button("Öffnen") { elternOffen = !Ablage.elternPIN.isEmpty && pin == Ablage.elternPIN }
@@ -64,6 +80,19 @@ struct Hauptansicht: View {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                 await Server.konfigHolen()
                 await App.statusSenden()
+            }
+        }
+    }
+
+    private func vaterOeffnen() {
+        Task { @MainActor in
+            let s = await Server.vater(code: vaterCode, aktion: "status")
+            if s.ok {
+                vaterStand = s
+                vaterOffen = true
+            } else {
+                vaterFehler = s.text
+                vaterFehlerDa = true
             }
         }
     }
@@ -140,5 +169,52 @@ struct ElternBereich: View {
 
     private func anzahl(_ s: FamilyActivitySelection) -> Int {
         s.applicationTokens.count + s.categoryTokens.count + s.webDomainTokens.count
+    }
+}
+
+/// Bereich für den Vater (eigener Code, vom Server geprüft): Ortung während seiner Zeit aus- und einschalten.
+/// Am Ende der Vaterzeit schaltet sie sich von selbst wieder ein.
+struct VaterBereich: View {
+    let code: String
+    @State var stand: Server.VaterStand
+    @State private var laeuft = false
+    @State private var fehler: String?
+
+    var body: some View {
+        List {
+            Section {
+                HStack {
+                    Text("Ortung"); Spacer()
+                    Text(stand.ausBis == nil ? "an" : "aus").foregroundStyle(.secondary)
+                }
+                if let b = stand.ausBis {
+                    Text("Schaltet sich am \(datum(b)) Uhr von selbst wieder ein.")
+                    Button("Ortung wieder einschalten") { tun("ort_an") }.disabled(laeuft)
+                } else if let z = stand.zeitBis {
+                    Button("Ortung ausschalten bis \(datum(z)) Uhr", role: .destructive) { tun("ort_aus") }.disabled(laeuft)
+                } else {
+                    Text("Ausschalten geht nur, während die Kinder bei dir sind. Gerade ist keine Zeit eingetragen.")
+                        .foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Solange die Ortung aus ist, wird kein Standort übertragen. Am Ende deiner Zeit schaltet sie sich automatisch wieder ein.")
+            }
+            if let f = fehler { Section { Text(f).foregroundStyle(.red) } }
+        }
+        .navigationTitle("Vater-Bereich")
+    }
+
+    private func datum(_ d: Date) -> String {
+        d.formatted(.dateTime.day(.twoDigits).month(.twoDigits).hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(Locale(identifier: "de_DE")))
+    }
+
+    private func tun(_ aktion: String) {
+        laeuft = true
+        fehler = nil
+        Task { @MainActor in
+            let s = await Server.vater(code: code, aktion: aktion)
+            if s.ok { stand = s } else { fehler = s.text }
+            laeuft = false
+        }
     }
 }
