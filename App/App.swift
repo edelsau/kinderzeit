@@ -66,7 +66,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         Task {
             await Server.konfigHolen()
             await MainActor.run { Ortung.shared.anwenden(); Ortung.shared.jetzt() }
-            await App.statusSenden()
+            async let status: Void = App.statusSenden()
+            await Restzeitmelder.nachmelden()
+            await status
             fertig(.newData)
         }
     }

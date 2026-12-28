@@ -25,7 +25,27 @@ enum Ablage {
         get { d.string(forKey: "elternPINServer") ?? "" }
         set { d.set(newValue, forKey: "elternPINServer") }
     }
-    static var elternCode: String { elternPINServer.isEmpty ? elternPIN : elternPINServer }
+    /// Tag (yyyy-MM-dd), an dem der Eltern-Code vom Server kam. Er wechselt jede Nacht.
+    static var elternPINTag: String {
+        get { d.string(forKey: "elternPINTag") ?? "" }
+        set { d.set(newValue, forKey: "elternPINTag") }
+    }
+    /// Eltern-Code für den Fall ohne Internet: gilt nur an dem Tag, an dem er abgeholt wurde. Leer = Prüfung nur mit Internet möglich.
+    static var elternCodeOhneNetz: String { elternPINTag == heuteText ? elternPINServer : "" }
+    /// Sperre nach falscher Eingabe (vom Server oder, ohne Internet, vom Gerät selbst)
+    static var elternSperreBis: Date? {
+        get { d.object(forKey: "elternSperreBis") as? Date }
+        set { d.set(newValue, forKey: "elternSperreBis") }
+    }
+    private static var elternFehlerTag: String { d.string(forKey: "elternFehlerTag") ?? "" }
+    /// Zählt eine falsche Eingabe ohne Internet und sperrt 5, 10, 20, 40, 60 Minuten. Gibt die Minuten zurück.
+    static func elternFehlerZaehlen() -> Int {
+        let n = (elternFehlerTag == heuteText ? d.integer(forKey: "elternFehler") : 0) + 1
+        d.set(n, forKey: "elternFehler"); d.set(heuteText, forKey: "elternFehlerTag")
+        let m = min(60, 5 << min(n - 1, 4))
+        elternSperreBis = Date(timeIntervalSinceNow: Double(m) * 60)
+        return m
+    }
 
     /// Tageslimits in Minuten. Schlüssel: ISO-Wochentag 1 = Montag … 7 = Sonntag. 0 oder fehlend = kein Limit.
     static var limits: [Int: Int] {
@@ -170,6 +190,31 @@ enum Server {
                           zeitBis: zeit("zeit_bis"), ausBis: zeit("aus_bis"))
     }
 
+    /// Prüft den Eltern-Code. Mit Internet entscheidet der Server (auch über Sperren), ohne Internet das Gerät mit dem Code von heute.
+    static func eltern(code: String) async -> (ok: Bool, text: String) {
+        if let url = Ablage.ortURL {
+            var r = URLRequest(url: url, timeoutInterval: 12)
+            r.httpMethod = "POST"
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try? JSONSerialization.data(withJSONObject: ["_type": "kz_eltern", "app": "kz", "version": version, "code": code])
+            if let (data, antw) = try? await URLSession.shared.data(for: r), (antw as? HTTPURLResponse)?.statusCode == 200,
+               let liste = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+               let v = liste.first(where: { $0["_type"] as? String == "kz_eltern" }) {
+                for e in liste where e["_type"] as? String == "kz_konfig" { konfigUebernehmen(e) }
+                let bis = (v["sperre_bis"] as? NSNumber)?.doubleValue ?? 0
+                Ablage.elternSperreBis = bis > 0 ? Date(timeIntervalSince1970: bis) : nil
+                return ((v["ok"] as? NSNumber)?.boolValue ?? false, v["text"] as? String ?? "")
+            }
+        }
+        if let b = Ablage.elternSperreBis, b > Date() {
+            return (false, "Gesperrt nach falscher Eingabe. Bitte in \(max(1, Int((b.timeIntervalSinceNow / 60).rounded(.up)))) Min. noch einmal versuchen.")
+        }
+        let heute = Ablage.elternCodeOhneNetz
+        guard !heute.isEmpty else { return (false, "Ohne Internet lässt sich der Code gerade nicht prüfen. Bitte zuerst mit dem WLAN verbinden.") }
+        if code == heute { return (true, "") }
+        return (false, "Der Code stimmt nicht. Die Eingabe ist jetzt \(Ablage.elternFehlerZaehlen()) Minuten gesperrt.")
+    }
+
     /// Holt die Einstellungen (Tageslimits) vom Server.
     static func konfigHolen() async {
         guard let url = Ablage.ortURL?.appendingPathComponent("app") else { return }
@@ -181,7 +226,10 @@ enum Server {
 
     static func konfigUebernehmen(_ e: [String: Any]) {
         var neuPlanen = false
-        if let p = e["pin"] as? String, !p.isEmpty, p != Ablage.elternPINServer { Ablage.elternPINServer = p }
+        if let p = e["pin"] as? String, !p.isEmpty {
+            if p != Ablage.elternPINServer { Ablage.elternPINServer = p }
+            if let t = e["tag"] as? String, t != Ablage.elternPINTag { Ablage.elternPINTag = t }
+        }
         // Ortungspause: Sekunden seit 1970, 0 = Ortung an. Fehlt das Feld (alter Server), bleibt alles, wie es ist.
         if let s = (e["ort_aus_bis"] as? NSNumber)?.doubleValue {
             let neu: Date? = s > Date().timeIntervalSince1970 ? Date(timeIntervalSince1970: s) : nil

@@ -8,6 +8,9 @@ struct Hauptansicht: View {
     @State private var pinFrage = false
     @State private var pin = ""
     @State private var elternOffen = false
+    @State private var elternFehler = ""
+    @State private var elternFehlerDa = false
+    @Environment(\.scenePhase) private var phase
     @State private var vaterFrage = false
     @State private var vaterCode = ""
     @State private var vaterOffen = false
@@ -71,8 +74,15 @@ struct Hauptansicht: View {
             } message: { Text(vaterFehler) }
             .alert("Code für den Eltern-Bereich", isPresented: $pinFrage) {
                 SecureField("Code", text: $pin).keyboardType(.numberPad)
-                Button("Öffnen") { elternOffen = !Ablage.elternCode.isEmpty && pin == Ablage.elternCode }
+                Button("Öffnen") { elternOeffnen() }
                 Button("Abbrechen", role: .cancel) {}
+            } message: { Text("Der Code steht in AgroAktiv und wechselt jeden Tag.") }
+            .alert("Eltern-Bereich", isPresented: $elternFehlerDa) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(elternFehler) }
+            // Verlässt jemand die App, sind die geschützten Bereiche wieder zu
+            .onChange(of: phase) { _, neu in
+                if neu == .background { elternOffen = false; vaterOffen = false; pin = ""; vaterCode = "" }
             }
             .onReceive(takt) { stand = $0 }
             .onReceive(NotificationCenter.default.publisher(for: Server.geaendert)) { _ in stand = Date() }
@@ -99,6 +109,16 @@ struct Hauptansicht: View {
                 Text("ca. " + dauer(Ablage.restMin)).font(.system(size: 40, weight: .semibold, design: .rounded))
                 if ende > jetzt { Text("Spätestens Schluss um " + ende.formatted(date: .omitted, time: .shortened) + " Uhr").foregroundStyle(.secondary) }
             }
+        }
+    }
+
+    private func elternOeffnen() {
+        let c = pin
+        pin = ""
+        guard !c.isEmpty else { return }
+        Task { @MainActor in
+            let e = await Server.eltern(code: c)
+            if e.ok { elternOffen = true } else { elternFehler = e.text; elternFehlerDa = true }
         }
     }
 

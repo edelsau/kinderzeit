@@ -36,6 +36,22 @@ enum Restzeitmelder {
         }
     }
 
+    /// Stiller Anstoß vom Server: Die App läuft nur kurz im Hintergrund. Deshalb hier warten, bis der Schlüssel der Anzeige da
+    /// und gemeldet ist (iPadOS 17 liefert ihn sonst erst beim nächsten Öffnen der App).
+    static func nachmelden() async {
+        starten()
+        for _ in 0..<24 {
+            for a in Activity<AnzeigeDaten>.activities where a.activityState == .active {
+                beobachten(a)
+                if let t = a.pushToken {
+                    await Server.senden(["_type": "kz_anzeige", "update": hex(t), "anzeige": a.id])
+                    return
+                }
+            }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+    }
+
     private static func melden(_ d: [String: Any]) {
         var x = d
         x["_type"] = "kz_anzeige"
