@@ -81,6 +81,13 @@ enum Sperre {
             let tag = Ablage.kalenderTag(iso: iso)
             var events: [DeviceActivityEvent.Name: DeviceActivityEvent] = [:]
             for m in stride(from: stufe, through: 8 * 60, by: stufe) { events[DeviceActivityEvent.Name("s\(m)")] = event(a, m) }
+            events[DeviceActivityEvent.Name("s1")] = event(a, 1)   // Handy wird heute benutzt: Restzeit-Anzeige starten
+            // kurz vor dem Limit feinere Stufen, damit die Restzeit-Anzeige stimmt
+            if minuten > 0 && minuten < 24 * 60 {
+                for r in [30, 20, 10, 5, 2] where minuten - r > 1 {
+                    events[DeviceActivityEvent.Name("s\(minuten - r)")] = event(a, minuten - r)
+                }
+            }
             if minuten > 0 && minuten < 24 * 60 {
                 events[limitEvent(minuten)] = event(a, minuten)
                 if minuten > 20 { events[warnEvent(minuten)] = event(a, minuten - 10) }

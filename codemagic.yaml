@@ -1,7 +1,7 @@
 # Kinderzeit auf einem Codemagic-Mac bauen und an den eigenen MDM-Server schicken.
 # Umgebungsvariablen-Gruppe "kinderzeit" in Codemagic (Teams/App → Environment variables):
 #   TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (Inhalt der .p8-Datei, geheim),
-#   GERAETE ("Name;UDID" je Zeile, geheim), KZ_UPLOAD_KEY (geheim),
+#   GERAETE ("Name;UDID" je Zeile, geheim; weitere Geräte kommen vom MDM-Server), KZ_UPLOAD_KEY (geheim),
 #   CERT_KEY (privater RSA-Schlüssel für das Entwickler-Zertifikat, geheim)
 #
 # Jeder Bau erneuert die Entwicklungsprofile (scripts/signatur_erneuern.py), die App gilt danach wieder ein Jahr.
@@ -43,7 +43,7 @@ workflows:
           export APP_STORE_CONNECT_ISSUER_ID="$ASC_ISSUER_ID"
           export APP_STORE_CONNECT_KEY_IDENTIFIER="$ASC_KEY_ID"
           export APP_STORE_CONNECT_PRIVATE_KEY=@file:$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8
-          for b in de.agroaktiv.kinderzeit de.agroaktiv.kinderzeit.monitor; do
+          for b in de.agroaktiv.kinderzeit de.agroaktiv.kinderzeit.monitor de.agroaktiv.kinderzeit.anzeige; do
             app-store-connect fetch-signing-files "$b" --type IOS_APP_DEVELOPMENT --strict-match-identifier \
               --create --certificate-key=@file:/tmp/zert_key.pem
           done

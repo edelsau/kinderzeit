@@ -33,9 +33,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             }
         }
         // Neue Überwachungs-Logik einmalig nach einem Update einplanen (v2: Nutzungsstufen alle 15 Min.)
-        if Ablage.d.integer(forKey: "planVersion") < 2 {
+        // v3: feinere Stufen vor dem Limit und „s1“ für die Restzeit-Anzeige
+        if Ablage.d.integer(forKey: "planVersion") < 3 {
             Sperre.planen()
-            Ablage.d.set(2, forKey: "planVersion")
+            Ablage.d.set(3, forKey: "planVersion")
         }
         NotificationCenter.default.addObserver(forName: Server.ortungGeaendert, object: nil, queue: .main) { _ in
             Ortung.shared.anwenden()
@@ -43,6 +44,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             App.statusMelden()
         }
         application.registerForRemoteNotifications()
+        Restzeitmelder.starten()
         Ortung.shared.starten()   // auch beim Neustart durch iOS im Hintergrund
         App.abrufPlanen()
         Task { await Server.konfigHolen() }

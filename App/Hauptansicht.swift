@@ -21,7 +21,8 @@ struct Hauptansicht: View {
         let _ = stand   // neu zeichnen, wenn sich etwas geändert hat (Takt oder Server-Antwort)
         return NavigationStack {
             List {
-                Section {
+                restzeit
+                if !Ortung.istTablet { Section {
                     if let b = ortung.ausBis, b > Date() {
                         HStack {
                             Text("Standort"); Spacer()
@@ -34,7 +35,7 @@ struct Hauptansicht: View {
                     if let t = Ablage.letzteMeldung {
                         HStack { Text("Zuletzt gemeldet"); Spacer(); Text(t, style: .relative).foregroundStyle(.secondary) }
                     }
-                }
+                } }
                 Section("Bildschirmzeit heute") {
                     let m = Ablage.limitHeute
                     zeile("Tageslimit", m > 0 ? dauer(m) : "kein Limit", true)
@@ -42,7 +43,7 @@ struct Hauptansicht: View {
                         Text("Für heute aufgebraucht. Morgen geht es wieder.").foregroundStyle(.red)
                     }
                 }
-                if ortung.status != .authorizedAlways {
+                if !Ortung.istTablet && ortung.status != .authorizedAlways {
                     Section {
                         Text("Bitte in den Einstellungen bei Kinderzeit → Standort „Immer“ wählen.")
                         Button("Einstellungen öffnen") {
@@ -80,6 +81,23 @@ struct Hauptansicht: View {
                 _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
                 await Server.konfigHolen()
                 await App.statusSenden()
+            }
+        }
+    }
+
+    /// Restzeit groß: rückwärts laufende Uhr bis zum Schluss oder der ungefähre Rest vom Tageslimit
+    @ViewBuilder private var restzeit: some View {
+        let ende = Date(timeIntervalSince1970: Ablage.restBis), jetzt = Date()
+        if Ablage.restUhr && ende > jetzt {
+            Section("Noch frei") {
+                Text(timerInterval: jetzt...ende, countsDown: true)
+                    .font(.system(size: 54, weight: .semibold, design: .rounded)).monospacedDigit()
+                Text("Schluss um " + ende.formatted(date: .omitted, time: .shortened) + " Uhr").foregroundStyle(.secondary)
+            }
+        } else if !Ablage.restUhr && Ablage.restMin > 0 && Ablage.gesperrtSeit == nil {
+            Section("Noch frei") {
+                Text("ca. " + dauer(Ablage.restMin)).font(.system(size: 40, weight: .semibold, design: .rounded))
+                if ende > jetzt { Text("Spätestens Schluss um " + ende.formatted(date: .omitted, time: .shortened) + " Uhr").foregroundStyle(.secondary) }
             }
         }
     }

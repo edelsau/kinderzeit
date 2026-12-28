@@ -16,6 +16,8 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var ausBis: Date?
     static let taktSekunden: TimeInterval = 300   // alle 5 Minuten: Freigaben/Limits holen + Position melden
 
+    static let istTablet = UIDevice.current.userInterfaceIdiom == .pad
+
     override init() {
         super.init()
         status = lm.authorizationStatus
@@ -28,6 +30,7 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     /// Setzt um, was gerade gilt: Ortung an oder (vom anderen Elternteil) aus. Darf beliebig oft aufgerufen werden.
     func anwenden() {
+        guard !Ortung.istTablet else { return }   // iPads bleiben zu Hause: keine Ortung, keine Nachfrage
         endeTimer?.invalidate(); endeTimer = nil
         if Ablage.ortungAus, let ende = Ablage.ortAusBis {
             ausBis = ende
@@ -97,9 +100,10 @@ final class Ortung: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     /// Einmal kurz orten (z. B. beim Hintergrund-Abruf).
-    func jetzt() { if !Ablage.ortungAus { lm.requestLocation() } }
+    func jetzt() { if !Ablage.ortungAus && !Ortung.istTablet { lm.requestLocation() } }
 
     var statusText: String {
+        if Ortung.istTablet { return "nicht genutzt" }
         if Ablage.ortungAus { return "ausgeschaltet" }
         switch status {
         case .authorizedAlways: return genau ? "immer" : "immer (ungenau)"

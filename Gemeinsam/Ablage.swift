@@ -61,6 +61,11 @@ enum Ablage {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX")
         return f.string(from: Date())
     }
+    /// Restzeit laut Server für das Startbild der App: bis (Sekunden seit 1970, 0 = keine Uhrzeit), rest (Minuten, -1 = kein Limit), uhr
+    static var restBis: Double { get { d.double(forKey: "restBis") } set { d.set(newValue, forKey: "restBis") } }
+    static var restMin: Int { get { d.object(forKey: "restMin") as? Int ?? -1 } set { d.set(newValue, forKey: "restMin") } }
+    static var restUhr: Bool { get { d.bool(forKey: "restUhr") } set { d.set(newValue, forKey: "restUhr") } }
+
     /// Zusatzzeit, die heute gilt (0 wenn keine)
     static var bonusHeute: Int { bonusTag == heuteText ? bonusMin : 0 }
     static var gesperrtSeit: Date? {
@@ -184,6 +189,14 @@ enum Server {
                 Ablage.ortAusBis = neu
                 Sperre.ortungWeckerPlanen()
                 DispatchQueue.main.async { NotificationCenter.default.post(name: Server.ortungGeaendert, object: nil) }
+            }
+        }
+        if let r = e["restzeit"] as? [String: Any] {
+            let bis = (r["bis"] as? NSNumber)?.doubleValue ?? 0, rest = (r["rest"] as? NSNumber)?.intValue ?? -1
+            let uhr = (r["uhr"] as? NSNumber)?.boolValue ?? false
+            if bis != Ablage.restBis || rest != Ablage.restMin || uhr != Ablage.restUhr {
+                Ablage.restBis = bis; Ablage.restMin = rest; Ablage.restUhr = uhr
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Server.geaendert, object: nil) }
             }
         }
         if let tag = e["tag"] as? String {

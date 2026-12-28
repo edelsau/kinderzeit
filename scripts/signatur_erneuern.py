@@ -12,7 +12,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.x509.oid import NameOID
 
-APPS = {"de.agroaktiv.kinderzeit", "de.agroaktiv.kinderzeit.monitor"}
+APPS = {"de.agroaktiv.kinderzeit", "de.agroaktiv.kinderzeit.monitor", "de.agroaktiv.kinderzeit.anzeige"}
 MINDEST_TAGE = 200
 key_id, issuer = os.environ["ASC_KEY_ID"], os.environ["ASC_ISSUER_ID"]
 asc = open(os.path.expanduser("~/.appstoreconnect/private_keys/AuthKey_%s.p8" % key_id)).read()
@@ -51,6 +51,14 @@ if not rest or max(rest) < MINDEST_TAGE:
     api("POST", "certificates", {"data": {"type": "certificates", "attributes": {
         "certificateType": "IOS_DEVELOPMENT", "csrContent": csr.public_bytes(serialization.Encoding.PEM).decode()}}})
     print("Zertifikat: neues angelegt")
+
+# Kennung der Anzeige-Erweiterung (Restzeit) anlegen, falls es sie noch nicht gibt
+ANZEIGE = "de.agroaktiv.kinderzeit.anzeige"
+if not any(b["attributes"]["identifier"] == ANZEIGE for b in
+           api("GET", "bundleIds?limit=200&filter%5Bidentifier%5D=" + ANZEIGE)["data"]):
+    api("POST", "bundleIds", {"data": {"type": "bundleIds", "attributes": {
+        "identifier": ANZEIGE, "name": "Kinderzeit Anzeige", "platform": "IOS"}}})
+    print("Kennung angelegt:", ANZEIGE)
 
 # Push für die Haupt-App einschalten (nötig für aps-environment), falls noch nicht geschehen
 for b in api("GET", "bundleIds?limit=200&filter%5Bidentifier%5D=de.agroaktiv.kinderzeit")["data"]:
