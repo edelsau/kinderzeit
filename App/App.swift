@@ -43,6 +43,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
             App.abrufPlanen()
             App.statusMelden()
         }
+        Sperre.handsperreAnwenden()   // Sperre vom Server nach Neustart/Update sofort wieder herstellen
         application.registerForRemoteNotifications()
         Restzeitmelder.starten()
         Ortung.shared.starten()   // auch beim Neustart durch iOS im Hintergrund
@@ -126,6 +127,7 @@ enum App {
             "ueberwacht": ueberwacht,
             "push_token": Ablage.pushToken,
             "ort_pause": true,   // diese Fassung kann die Ortung wirklich ausschalten
+            "handsperre": Ablage.handsperre,   // diese Fassung sperrt sofort auf Zuruf des Servers
         ])
     }
 }

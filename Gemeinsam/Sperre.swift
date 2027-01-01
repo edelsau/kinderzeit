@@ -40,6 +40,26 @@ enum Sperre {
         Ablage.gesperrtSeit = nil
     }
 
+    // MARK: Sperre vom Server (sofort, ohne auf das MDM-Profil zu warten) – eigener Speicher, damit
+    // das Tageslimit und der neue Tag (intervalDidStart → aus()) sie nicht berühren.
+    static let handStore = ManagedSettingsStore(named: ManagedSettingsStore.Name("handsperre"))
+
+    /// Setzt oder löst den Schild passend zu Ablage.handsperre. Ohne Bildschirmzeit-Erlaubnis oder Auswahl passiert nichts.
+    static func handsperreAnwenden() {
+        guard Ablage.handsperre, AuthorizationCenter.shared.authorizationStatus == .approved, !auswahlLeer else {
+            handStore.clearAllSettings()
+            return
+        }
+        let a = Ablage.auswahl, e = Ablage.erlaubt
+        let kategorien = a.categoryTokens.subtracting(e.categoryTokens)
+        let apps = a.applicationTokens.subtracting(e.applicationTokens)
+        handStore.shield.applications = apps.isEmpty ? nil : apps
+        handStore.shield.applicationCategories = kategorien.isEmpty ? nil : .specific(kategorien, except: e.applicationTokens)
+        handStore.shield.webDomainCategories = kategorien.isEmpty ? nil : .specific(kategorien, except: e.webDomainTokens)
+        let web = a.webDomainTokens.subtracting(e.webDomainTokens)
+        handStore.shield.webDomains = web.isEmpty ? nil : web
+    }
+
     // MARK: Wecker für das Ende der Ortungspause
     static let ortungWecker = DeviceActivityName("ortungan")
 

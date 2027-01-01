@@ -45,6 +45,9 @@ struct Hauptansicht: View {
                     if Ablage.gesperrtSeit != nil {
                         Text("Für heute aufgebraucht. Morgen geht es wieder.").foregroundStyle(.red)
                     }
+                    if Ablage.handsperre {
+                        Text("Gerade gesperrt" + (Ablage.handsperreGruende.isEmpty ? "" : " (" + Ablage.handsperreGruende.joined(separator: ", ") + ")") + ".").foregroundStyle(.red)
+                    }
                 }
                 if !Ortung.istTablet && ortung.status != .authorizedAlways {
                     Section {
@@ -201,8 +204,8 @@ struct ElternBereich: View {
             if let f = fehler { Section { Text(f).foregroundStyle(.red) } }
         }
         .navigationTitle("Eltern-Bereich")
-        .onChange(of: auswahl) { _, neu in Ablage.auswahl = neu; Sperre.planen(); App.statusMelden() }
-        .onChange(of: erlaubt) { _, neu in Ablage.erlaubt = neu; Sperre.planen(); App.statusMelden() }
+        .onChange(of: auswahl) { _, neu in Ablage.auswahl = neu; Sperre.planen(); Sperre.handsperreAnwenden(); App.statusMelden() }
+        .onChange(of: erlaubt) { _, neu in Ablage.erlaubt = neu; Sperre.planen(); Sperre.handsperreAnwenden(); App.statusMelden() }
     }
 
     private func anzahl(_ s: FamilyActivitySelection) -> Int {

@@ -103,6 +103,16 @@ enum Ablage {
         set { d.set(newValue, forKey: "ortAusBis") }
     }
     static var ortungAus: Bool { (ortAusBis ?? .distantPast) > Date() }
+    /// Sperre vom Server (von Hand, Zeitplan oder entzogener Bildschirmzeit-Zugriff): Die App schirmt sofort ab,
+    /// das MDM-Profil kommt später dazu. Kommt mit jeder kz_konfig als "sperre".
+    static var handsperre: Bool {
+        get { d.bool(forKey: "handsperre") }
+        set { d.set(newValue, forKey: "handsperre") }
+    }
+    static var handsperreGruende: [String] {
+        get { d.stringArray(forKey: "handsperreGruende") ?? [] }
+        set { d.set(newValue, forKey: "handsperreGruende") }
+    }
     static var pushToken: String {
         get { d.string(forKey: "pushToken") ?? "" }
         set { d.set(newValue, forKey: "pushToken") }
@@ -237,6 +247,18 @@ enum Server {
                 Ablage.ortAusBis = neu
                 Sperre.ortungWeckerPlanen()
                 DispatchQueue.main.async { NotificationCenter.default.post(name: Server.ortungGeaendert, object: nil) }
+            }
+        }
+        // Sperre vom Server (01.01.2027): fehlt das Feld (alter Server), bleibt alles, wie es ist.
+        if let s = (e["sperre"] as? NSNumber)?.boolValue {
+            let gruende = e["gruende"] as? [String] ?? []
+            if s != Ablage.handsperre || gruende != Ablage.handsperreGruende {
+                Ablage.handsperre = s
+                Ablage.handsperreGruende = gruende
+                Sperre.handsperreAnwenden()
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Server.geaendert, object: nil) }
+            } else {
+                Sperre.handsperreAnwenden()   // Schild zur Sicherheit nachziehen (z. B. nach Neustart oder geänderter Auswahl)
             }
         }
         if let r = e["restzeit"] as? [String: Any] {
