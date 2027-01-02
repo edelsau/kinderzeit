@@ -46,9 +46,11 @@ class Monitor: DeviceActivityMonitor {
     }
 
     private func stufeMelden(_ minuten: Int) {
+        let tst = Int(Date().timeIntervalSince1970)
+        Ablage.nutzungMerken(minuten, tst: tst)   // erst festhalten: geht der Versand schief, wird beim nächsten Kontakt nachgereicht
         let sem = DispatchSemaphore(value: 0)
         Task {
-            await Server.senden(["_type": "kz_nutzung", "minuten": minuten, "tst": Int(Date().timeIntervalSince1970),
+            await Server.senden(["_type": "kz_nutzung", "minuten": minuten, "tst": tst,
                                  "limit": Ablage.limitHeute])
             sem.signal()
         }

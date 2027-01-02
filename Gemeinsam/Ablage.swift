@@ -47,6 +47,30 @@ enum Ablage {
         return m
     }
 
+    // MARK: Nutzungsstufen (vom Monitor geschrieben), damit keine Meldung verloren geht
+    /// Höchste heute erreichte Nutzungsstufe in Minuten (0 = heute noch nichts gemeldet)
+    static var nutzungHeute: Int { d.string(forKey: "nutzTag") == heuteText ? d.integer(forKey: "nutzMax") : 0 }
+    /// Noch nicht beim Server angekommene Stufen: [{"minuten": 15, "tst": 1798...}, ...]
+    static var nutzungOffen: [[String: Int]] {
+        d.string(forKey: "nutzTag") == heuteText ? (d.array(forKey: "nutzOffen") as? [[String: Int]] ?? []) : []
+    }
+    /// Stufe festhalten (vor dem Versand); wird beim nächsten erfolgreichen Kontakt mitgeschickt.
+    static func nutzungMerken(_ minuten: Int, tst: Int) {
+        if d.string(forKey: "nutzTag") != heuteText {
+            d.set(heuteText, forKey: "nutzTag"); d.set(0, forKey: "nutzMax"); d.set([[String: Int]](), forKey: "nutzOffen")
+        }
+        if minuten > d.integer(forKey: "nutzMax") { d.set(minuten, forKey: "nutzMax") }
+        var q = d.array(forKey: "nutzOffen") as? [[String: Int]] ?? []
+        if !q.contains(where: { $0["minuten"] == minuten }) { q.append(["minuten": minuten, "tst": tst]) }
+        d.set(Array(q.suffix(60)), forKey: "nutzOffen")
+    }
+    /// Die ersten `anzahl` offenen Stufen sind beim Server angekommen.
+    static func nutzungGesendet(bis anzahl: Int) {
+        var q = d.array(forKey: "nutzOffen") as? [[String: Int]] ?? []
+        q.removeFirst(min(anzahl, q.count))
+        d.set(q, forKey: "nutzOffen")
+    }
+
     /// Tageslimits in Minuten. Schlüssel: ISO-Wochentag 1 = Montag … 7 = Sonntag. 0 oder fehlend = kein Limit.
     static var limits: [Int: Int] {
         get {
@@ -161,9 +185,14 @@ enum Server {
         var x = daten
         x["app"] = "kz"
         x["version"] = version   // bei jeder Meldung, auch aus der Monitor-Erweiterung: der Server sieht Updates ohne Öffnen der App
+        // Nutzung immer mitschicken: heutige Höchststufe und noch nicht zugestellte Stufen (Nachreichen bei jedem Kontakt)
+        let offen = Ablage.nutzungOffen
+        x["nutzung_heute"] = Ablage.nutzungHeute
+        if !offen.isEmpty { x["nutzung_offen"] = offen }
         r.httpBody = try? JSONSerialization.data(withJSONObject: x)
         guard let (data, antw) = try? await URLSession.shared.data(for: r),
               (antw as? HTTPURLResponse)?.statusCode == 200 else { return false }
+        if !offen.isEmpty { Ablage.nutzungGesendet(bis: offen.count) }
         if let liste = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
             for e in liste where e["_type"] as? String == "kz_konfig" { konfigUebernehmen(e) }
         }
